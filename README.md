@@ -8,10 +8,10 @@
 [![License: MIT](https://img.shields.io/github/license/SenjuWoo/Video-Forge)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 
-[![Video-Forge demo, final frame: the title card with the full feature list](docs/presentation/hero.png)](docs/presentation/demo.mp4)
+![Video-Forge demo — 9 second title composition rendered with videoforge render, feature lines appearing in time order](docs/presentation/demo.mp4)
 
-▶ **[Watch the demo video](docs/presentation/demo.mp4)** — 9 seconds, rendered from an HTML
-composition with `videoforge render` itself (1280×720, H.264).
+▶ **Demo video** — 9 seconds, rendered from an HTML composition with `videoforge render`
+itself (1280×720, H.264). [Direct MP4 link](docs/presentation/demo.mp4) for non-GitHub viewers.
 
 Video-Forge finishes a clip for people to watch. It is the editorial sibling of
 [AssetForge](https://github.com/SenjuWoo/AssetForge): AssetForge owns *asset* video
