@@ -29,6 +29,9 @@
 - CI on GitHub Actions (Windows + Ubuntu, Python 3.11–3.14) with a
   version-agreement check covering VERSION, pyproject.toml, the package
   version and this changelog.
+- Public presentation: the README's demo video is itself a `render` output
+  (an HTML title composition finished to MP4), with extracted frames as the
+  gallery stills.
 
 Standard library only; Python 3.11+. Output remains H.264 yuv420p MP4 with
 `+faststart` and even dimensions for the FFmpeg commands.
