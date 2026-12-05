@@ -3,14 +3,16 @@
   "id": "video-forge",
   "entry": {
     "title": "Video-Forge",
-    "repo": null,
+    "repo": "https://github.com/SenjuWoo/Video-Forge",
     "install": {
-      "kind": "git_checkout",
+      "kind": "release_zip",
+      "asset": "Video-Forge-*.zip",
+      "checksums": "SHA256SUMS",
       "entrypoint": "Install.ps1"
     },
     "update": {
       "entrypoint": "Install.ps1",
-      "note": "rebuilds the repo-local .venv from the checkout; no remote exists yet"
+      "note": "rebuilds the repo-local .venv from the checkout"
     },
     "uninstall": {
       "entrypoint": ["Install.ps1", "-Uninstall"]
@@ -35,9 +37,9 @@
       "python 3.11+",
       "FFmpeg required",
       "yt-dlp optional (fetch)",
-      "Node.js optional (future HTML-to-MP4)"
+      "Node.js optional (render)"
     ],
     "platforms": ["windows", "linux", "macos"],
-    "notes": "Editorial video finishing (reframe, loudness, platform exports). Sibling of AssetForge, which owns asset-video. Local Git only, not published."
+    "notes": "Editorial video finishing (reframe, loudness, platform exports, captions, HTML renders). Sibling of AssetForge, which owns asset-video. Published at github.com/SenjuWoo/Video-Forge (MIT)."
   }
 }

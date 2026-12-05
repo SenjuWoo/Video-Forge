@@ -51,9 +51,18 @@
 - **NOT_TESTED:** captions/render on long or multi-speaker footage (proofs are
   single short clips); HyperFrames compositions beyond the minimal authored
   smoke (no media/animation assets exercised); `fetch` against YouTube or
-  other extractor sites (proof used a direct-media URL); CI itself until the
-  first pushed run; AGENTS.md refresh for the new commands (host write-protection
-  blocked that edit this session — README/DECISIONS/code docstrings carry it).
+  other extractor sites (proof used a direct-media URL); AGENTS.md refresh for
+  the new commands (host write-protection blocked that edit this session —
+  README/DECISIONS/code docstrings carry it).
+- **Release gate open:** CI converged green on the pushed SHA (8/8 matrix jobs,
+  run recorded in the final evidence commit); Dependabot and secret-scanning
+  alerts verified zero open. Code scanning, however, has never run on this
+  repo (default setup `not-configured`; enabling it needs the `admin:repo_hook`
+  token scope, which the current `gh` token lacks), so its alert query is
+  unknown, not zero. The `v0.2.0` tag/release wait on the operator's choice:
+  add the scope (then default setup is enabled via API and the first scan is
+  awaited), accept code-scanning as NOT_CONFIGURED for this release, or add an
+  advanced CodeQL workflow.
 
 - 0.1.0 (2026-12-05): created from scratch as a local-Git repo (no remote, not published). Boundary decision with AssetForge recorded in both `DECISIONS.md` files and AssetForge's `docs/VIDEO.md`: AssetForge keeps asset-video (loops, retimes, timecode, frames); Video-Forge finishes clips for viewers. Candidate evidence: AssetForge `docs/UPSTREAM-EVALUATIONS.md` 2026-12-05 sweep (16 projects: 6 direct + 10 editorial), condensed in this forge's `docs/UPSTREAM-EVALUATIONS.md`.
 - Commands: `doctor`, `providers`, `info`, `loudness`, `reframe` (crop/pad to 9:16/16:9/1:1), `export` (shorts/reels/youtube presets, loudness measured before/after), `fetch` (yt-dlp ingest, exit 4 when absent — the state on this machine at creation; verified by test). Stdlib only, Python 3.11+, H.264 yuv420p +faststart output.
@@ -62,10 +71,8 @@
 
 ## Next action
 
-V-11/V-12: run the local gate + `scripts/check_versions.py`, commit 0.2.0,
-create the public GitHub repo, converge CI on the exact pushed SHA, query
-security alerts (zero open required), tag `v0.2.0`, build the release zip
-(`git archive`) + SHA256SUMS, `gh release create`, download assets back and
-verify hashes and tag-sha. Then register: companion repo URL, bundle registry
-verify + app_paths fix, PROJECTS.md row, final STATE commit with the release
-evidence, push.
+V-11/V-12 remaining: clear the code-scanning gate (see Release gate open
+above — operator's choice), then converge CI on the exact HEAD SHA, tag
+`v0.2.0`, build the release zip (`git archive`) + SHA256SUMS, `gh release
+create`, download assets back and verify hashes and tag-sha, and record the
+release evidence (run ids, sha, asset hashes) in a final STATE commit.
