@@ -1,0 +1,52 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: FFmpeg (ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          command -v ffmpeg || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+      - name: FFmpeg (windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
+          ffmpeg -version | Select-Object -First 1
+      - name: Install
+        run: python -m pip install -e .
+      - name: Version agreement
+        run: python scripts/check_versions.py
+      - name: Validate JSON contracts
+        run: python -c "import json, pathlib; [json.loads(p.read_text(encoding='utf-8-sig')) for p in pathlib.Path('.').rglob('*.json') if '.venv' not in p.parts and '.git' not in p.parts]"
+      - name: Test suite
+        run: python -W error::DeprecationWarning -m unittest discover -s tests -v
+      - name: Self-check (the gate a maintainer runs)
+        run: |
+          python -m videoforge --version
+          python -m videoforge doctor --json
+          python -m videoforge providers --json

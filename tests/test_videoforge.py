@@ -3,6 +3,7 @@ on a generated test clip (testsrc2 + sine tone, no downloaded fixtures)."""
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,10 +11,11 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from videoforge import media, providers
+from videoforge import __version__, captions, media, providers
 from videoforge.cli import main
 
 FFMPEG = providers.ffmpeg_provider()["path"]
@@ -98,7 +100,7 @@ class ProvidersTest(unittest.TestCase):
 
     def test_doctor_report(self) -> None:
         code, payload = _cli("doctor", "--json")
-        self.assertEqual(payload["version"], "0.1.0")
+        self.assertEqual(payload["version"], __version__)
         ffmpeg_ok = providers.ffmpeg_provider()["available"]
         self.assertEqual(code, 0 if ffmpeg_ok else 5)
         self.assertEqual(payload["status"], "PASS" if ffmpeg_ok else "FAIL")
@@ -110,6 +112,107 @@ class ProvidersTest(unittest.TestCase):
         code, payload = _cli("fetch", "https://example.invalid/x", "out", "--json")
         self.assertEqual(code, 4)
         self.assertEqual(payload["error"]["kind"], "provider_unavailable")
+
+
+class CaptionsPureTest(unittest.TestCase):
+    """Caption formatting and provider gates: no GPU runtime, no FFmpeg needed."""
+
+    SEGMENTS = [
+        {"start": 0.0, "end": 1.5, "text": "Hello there."},
+        {"start": 61.25, "end": 62.0, "text": "Second line."},
+    ]
+
+    def test_render_srt(self) -> None:
+        self.assertEqual(
+            captions.render_srt(self.SEGMENTS),
+            "1\n00:00:00,000 --> 00:00:01,500\nHello there.\n\n"
+            "2\n00:01:01,250 --> 00:01:02,000\nSecond line.\n",
+        )
+        self.assertEqual(captions.render_srt([]), "")
+
+    def test_render_vtt(self) -> None:
+        self.assertEqual(
+            captions.render_vtt(self.SEGMENTS),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\nHello there.\n\n"
+            "00:01:01.250 --> 00:01:02.000\nSecond line.\n",
+        )
+        self.assertEqual(captions.render_vtt([]), "WEBVTT\n\n")
+
+    def test_captions_missing_input_is_exit_3(self) -> None:
+        code, payload = _cli("captions", "nope-missing.mp4", "out.srt", "--json")
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["error"]["kind"], "input_missing")
+
+    def test_captions_without_runtime_is_exit_4_with_hint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "clip.mp4"
+            src.write_bytes(b"not really media; the provider gate must fire first")
+            with mock.patch.dict(os.environ, {"ASSETFORGE_AUDIO_HOME": tmp}):
+                code, payload = _cli("captions", str(src), str(Path(tmp) / "out.srt"), "--json")
+        self.assertEqual(code, 4)
+        self.assertEqual(payload["error"]["kind"], "provider_unavailable")
+        self.assertIn("assetforge audio-setup speech", payload["error"]["message"])
+        self.assertEqual(payload["error"]["hint"], "assetforge audio-setup speech")
+
+
+@unittest.skipUnless(providers.whisper_runtime_provider()["available"], "AssetForge speech runtime not installed here")
+@unittest.skipUnless(os.environ.get("VIDEO_FORGE_SPEECH_WAV"), "set VIDEO_FORGE_SPEECH_WAV to a spoken clip to run the real Whisper path")
+class CaptionsRealTest(unittest.TestCase):
+    def test_captions_real_speech(self) -> None:
+        src = os.environ["VIDEO_FORGE_SPEECH_WAV"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "caps.srt"
+            code, payload = _cli("captions", src, str(out), "--format", "srt", "--json")
+            self.assertEqual(code, 0, payload)
+            self.assertGreaterEqual(payload["captions"], 1)
+            self.assertTrue(out.is_file() and out.stat().st_size > 0)
+            self.assertTrue(payload["segments"][0]["text"].strip())
+            self.assertGreaterEqual(payload["segments"][0]["end"], payload["segments"][0]["start"])
+
+
+class HyperframesPureTest(unittest.TestCase):
+    def test_argv_direct_binary(self) -> None:
+        self.assertEqual(
+            providers.hyperframes_argv("/tools/hyperframes", ["--version"]),
+            [str(Path("/tools/hyperframes")), "--version"],
+        )
+
+    def test_argv_shim_without_entry_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            providers.hyperframes_argv("somewhere/hyperframes.cmd", ["--version"])
+
+    def test_argv_shim_uses_node_entry_in_npm_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = Path(tmp) / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"
+            entry.parent.mkdir(parents=True)
+            entry.write_text("// entry", encoding="utf-8")
+            shim = Path(tmp) / "hyperframes.cmd"  # global layout: <prefix>/hyperframes.cmd
+            shim.write_text("@echo off", encoding="utf-8")
+            node = shutil.which("node")
+            if not node:
+                self.skipTest("node not available to resolve the shim entry")
+            argv = providers.hyperframes_argv(str(shim), ["--version"])
+            self.assertEqual(argv[0], node)
+            self.assertEqual(Path(argv[1]), entry)
+            self.assertEqual(argv[2], "--version")
+
+    def test_render_missing_project_is_exit_3(self) -> None:
+        code, payload = _cli("render", "nope-missing-project", "out.mp4", "--json")
+        self.assertEqual(code, 3)
+        self.assertEqual(payload["error"]["kind"], "input_missing")
+
+
+@unittest.skipUnless(providers.hyperframes_provider()["available"], "hyperframes not installed here")
+@unittest.skipUnless(os.environ.get("VIDEO_FORGE_HYPER_PROJECT"), "set VIDEO_FORGE_HYPER_PROJECT to a HyperFrames project folder to run the real render")
+class HyperframesRealTest(unittest.TestCase):
+    def test_render_real_project(self) -> None:
+        project = os.environ["VIDEO_FORGE_HYPER_PROJECT"]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "rendered.mp4"
+            code, payload = _cli("render", project, str(out), "--quality", "draft", "--json")
+            self.assertEqual(code, 0, payload)
+            self.assertTrue(out.is_file() and out.stat().st_size > 0)
+            self.assertEqual(payload["bytes"], out.stat().st_size)
 
 
 @unittest.skipUnless(FFMPEG, "ffmpeg not available")

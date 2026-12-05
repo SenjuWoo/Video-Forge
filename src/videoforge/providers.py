@@ -96,24 +96,81 @@ def node_provider() -> dict:
         "version": version,
         "path": path,
         "reason": reason,
-        "capabilities": ["video.html_render.future"],
-        "use": "future HTML-to-MP4 candidates (e.g. HyperFrames) run on Node; no current command needs it",
+        "capabilities": ["video.html_render"],
+        "use": "HyperFrames' npm entry point runs on Node (videoforge render); no other command needs it",
     }
 
 
+def hyperframes_argv(path: str, args: list[str]) -> list[str]:
+    """Argv that runs HyperFrames without a shell.
+
+    A Windows npm install puts a `hyperframes.cmd` shim on PATH, and
+    CreateProcess cannot run batch files. The shim only forwards to
+    `bin/hyperframes.mjs`, so when that entry sits in either standard npm
+    layout (global: `<prefix>/node_modules/hyperframes/...`, project-local:
+    `node_modules/.bin/../hyperframes/...`) the argv is `[node, entry, ...]`
+    and no cmd.exe re-parsing happens. Anything else is refused loudly
+    instead of being shell-quoted into existence.
+    """
+    p = Path(path)
+    argv_args = [str(a) for a in args]
+    if p.suffix.lower() in (".cmd", ".bat"):
+        for cand in (
+            p.parent / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs",
+            p.parent.parent / "hyperframes" / "bin" / "hyperframes.mjs",
+        ):
+            if cand.is_file():
+                node, _ = _resolve("NODE_EXE", "node")
+                if node:
+                    return [node, str(cand), *argv_args]
+                raise ValueError(
+                    "hyperframes is an npm shim and needs Node.js to run its entry point; "
+                    "install Node >= 22.19 or set NODE_EXE"
+                )
+        raise ValueError(
+            f"cannot run the hyperframes shim at {p} without a shell: its "
+            "bin/hyperframes.mjs was not found beside it (expected an npm global or "
+            "project-local install)"
+        )
+    return [str(p), *argv_args]
+
+
+def _version_of_argv(argv: list[str], timeout: float = 30) -> str | None:
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    text = (proc.stdout or proc.stderr or "").strip().splitlines()
+    return text[0].strip() if text else None
+
+
 def hyperframes_provider() -> dict:
-    path = shutil.which("hyperframes")
+    path, reason = _resolve("HYPERFRAMES_EXE", "hyperframes")
+    version = None
+    if path:
+        try:
+            version = _version_of_argv(hyperframes_argv(path, ["--version"]))
+        except ValueError as exc:
+            reason = str(exc)
+        if path and version is None and not reason:
+            reason = "hyperframes ran but printed no version line"
+    available = bool(path) and version is not None
+    if path and not available and reason == "not found on PATH (or set HYPERFRAMES_EXE)":
+        reason = "hyperframes ran but printed no version line"
     return {
         "id": "hyperframes",
-        "title": "HyperFrames (HTML-to-MP4, candidate)",
+        "title": "HyperFrames (HTML-to-MP4)",
         "kind": "cli",
         "required": False,
-        "available": bool(path),
-        "version": _version_of(path, ("--version",)) if path else None,
+        "available": available,
+        "version": version,
         "path": path,
-        "reason": "" if path else "not installed; detection never downloads (no npx-on-demand)",
+        "reason": "" if available else (reason or "not installed"),
         "capabilities": ["video.html_render"],
-        "use": "evaluated candidate in docs/UPSTREAM-EVALUATIONS.md; not called by any 0.1.0 command",
+        "use": "videoforge render PROJECT OUT.mp4; needs Node >= 22.19 + FFmpeg, first render downloads headless Chrome (~290 MB cache); detection never downloads",
+        "install_hint": "npm install -g hyperframes  (needs Node >= 22.19 and FFmpeg)",
     }
 
 
@@ -144,8 +201,8 @@ def whisper_runtime_provider() -> dict:
         "version": None,
         "path": str(python) if python.is_file() else None,
         "reason": reason,
-        "capabilities": ["video.captions.timings.future"],
-        "use": "future caption timing extraction reuses AssetForge's installed whisper-large-v3-turbo; no second Whisper copy",
+        "capabilities": ["video.captions"],
+        "use": "videoforge captions SRC OUT.srt reuses AssetForge's installed whisper-large-v3-turbo read-only; no second Whisper copy",
         "details": {"audio_home": str(home), "marker": str(marker), "marker_present": marker.is_file()},
     }
 

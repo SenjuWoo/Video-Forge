@@ -2,6 +2,32 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-05 — 0.2.0
+
+- **`captions` ships on AssetForge's Whisper runtime, read-only.** Video-Forge detects
+  the installed speech runtime (interpreter + marker) and runs its own worker
+  (`captions_worker.py`) inside that interpreter to get chunk timestamps — AssetForge's
+  worker returns text only, and captions are timings. No second runtime is ever built;
+  absent runtime → exit 4 with the `assetforge audio-setup speech` hint. Caption runs
+  take the shared `gpu.lock` beside the runtime so they never share the GPU with an
+  AssetForge audio job.
+- **HyperFrames is adopted as an optional detected provider behind `render`.** Smoke
+  evidence (2026-12-05, scratch folder outside the repo, never vendored):
+  `hyperframes@0.10.15` via npm (75 packages, 113 MB tree) rendered a minimal authored
+  composition (1280×720, 3 s, one timed text clip) to a 14,465-byte H.264 MP4 in ~12 s;
+  lint 0 errors; the extracted frame was visually verified. First render downloads
+  headless Chrome (~290 MB cache) — that weight sits with the provider the user chose
+  to install, while the forge itself stays stdlib-only, which is the "few dependencies"
+  bar. The npm `.cmd` shim is never launched; the CLI's `bin/hyperframes.mjs` entry is
+  run through Node. Telemetry opt-out (`HYPERFRAMES_NO_TELEMETRY=1`) is passed to the
+  child unless the user set it. Revisit if a future HyperFrames version breaks the
+  entry-point layout or the render CLI contract.
+- **yt-dlp stays optional in code.** It was installed on the authoring machine as a
+  machine tool (winget, 2026.11.23) and `fetch` proven end-to-end, but nothing in the
+  forge installs it; absent → exit 4 with the hint, as at 0.1.0.
+- **Published to GitHub at 0.2.0** (MIT, the repo's existing licence). Earlier
+  "local Git only" posture superseded by the operator's publishing instruction.
+
 ## 2026-12-05 — 0.1.0
 
 - **Editorial video is a separate forge from AssetForge.** AssetForge keeps asset-video

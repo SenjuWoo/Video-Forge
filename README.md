@@ -1,7 +1,8 @@
 # Video-Forge
 
 Finishes a video clip for people to watch — reframe to a platform shape, loudness to a
-platform target, and the platform export — through FFmpeg, with one JSON document per
+platform target, the platform export, timed captions, and HTML-composition renders —
+through FFmpeg and detected providers, with one JSON document per
 command. It is the editorial sibling of [AssetForge](https://github.com/SenjuWoo/AssetForge):
 AssetForge owns *asset* video (seamless loops, exact-length retimes, a timecode strip,
 frames for atlases) whose output feeds game engines and wallpaper scenes; Video-Forge owns
@@ -21,21 +22,28 @@ videoforge export SRC OUT --preset shorts|reels|youtube --json
                                    canonical shape (centre-crop) + loudness normalised to -14 LUFS,
                                    measured before and after in the report
 videoforge fetch URL OUTDIR --json download source footage with yt-dlp (exit 4 when absent)
+videoforge captions SRC OUT.srt [--format srt|vtt] [--language en] --json
+                                   timed captions via AssetForge's Whisper runtime (read-only;
+                                   exit 4 with the `assetforge audio-setup speech` hint when absent)
+videoforge render PROJECT OUT.mp4 [--quality draft|standard|high] --json
+                                   render an HTML composition (HyperFrames) to MP4 (exit 4 when absent)
 ```
 
 Exit codes: `0` ok, `2` usage, `3` input missing, `4` provider unavailable, `5` doctor
-FAIL, `6` run failure. Output is H.264 yuv420p MP4 with `+faststart` (plays in browsers
-and platform players); every dimension is even. Python 3.11+, standard library only.
+FAIL, `6` run failure. FFmpeg-command output is H.264 yuv420p MP4 with `+faststart` (plays in browsers
+and platform players); every dimension is even. Python 3.11+, standard library only — the forge
+itself has no third-party Python dependencies; FFmpeg, yt-dlp, Node, HyperFrames and the Whisper
+runtime are external providers it detects and calls.
 
 ## Providers
 
 | Provider | Needed for | Detection |
 | --- | --- | --- |
-| FFmpeg (+ ffprobe beside it) | every media command | `FFMPEG_EXE`, else PATH |
+| FFmpeg (+ ffprobe beside it) | every media command except `captions`/`render` provider gates | `FFMPEG_EXE`, else PATH |
 | yt-dlp | `fetch` only | `YTDLP_EXE`, else PATH — not installed by this forge |
-| Node.js | future HTML-to-MP4 candidates | `NODE_EXE`, else PATH |
-| Whisper (AssetForge speech runtime) | future caption timings, read-only reuse | `~/.assetforge/audio/envs/speech` interpreter + smoke-test marker |
-| HyperFrames | evaluated candidate, not called in 0.1.0 | PATH only; detection never downloads |
+| Whisper (AssetForge speech runtime) | `captions` | `~/.assetforge/audio/envs/speech` interpreter + smoke-test marker, read-only |
+| HyperFrames | `render` only | `HYPERFRAMES_EXE`, else PATH — not installed by this forge; needs Node ≥22.19 + FFmpeg |
+| Node.js | HyperFrames' npm entry point | `NODE_EXE`, else PATH |
 
 A missing optional provider is reported with its install hint; a job that needs it exits
 4 instead of silently changing method. See `docs/UPSTREAM-EVALUATIONS.md` for the
@@ -62,5 +70,6 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 
 ## Status
 
-0.1.0 (2026-12-05): doctor/providers/info/loudness/reframe/export/fetch, verified against a
-generated FFmpeg test clip. Local Git only; not published. See `STATE.md` for done/next.
+0.2.0 (2026-12-05): doctor/providers/info/loudness/reframe/export/fetch/captions/render,
+verified against a generated FFmpeg test clip, a real spoken clip, a real URL fetch and a
+minimal HyperFrames composition. See `STATE.md` for done/next.

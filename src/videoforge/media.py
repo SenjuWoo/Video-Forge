@@ -13,6 +13,7 @@ retimes, timecode strips, frames for atlases) — that stays in AssetForge's
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from fractions import Fraction
@@ -225,3 +226,60 @@ def fetch(provider_path: str, url: str, outdir: Path) -> dict:
     stdout = _run([provider_path, "--print", "after_move:filepath", "-o", template, url], timeout=3600)
     files = [line.strip() for line in stdout.splitlines() if line.strip()]
     return {"url": url, "outdir": str(outdir), "files": files}
+
+
+def render_project(project: Path, out: Path, quality: str = "standard") -> dict:
+    """Render an HTML composition project to MP4 through HyperFrames.
+
+    HyperFrames is an optional detected provider (Node >= 22.19 + FFmpeg +
+    headless Chrome on the machine; this forge installs none of it). The
+    project's folder is the working directory, so the composition's relative
+    assets resolve as its author wrote them. Telemetry is opted out for the
+    child unless the user already set HYPERFRAMES_NO_TELEMETRY: a forge
+    command should not phone home on someone else's behalf.
+    """
+    if not project.is_dir():
+        raise InputMissing(f"project folder not found: {project}")
+    provider = providers.hyperframes_provider()
+    if not provider["available"]:
+        raise ProviderUnavailable(provider["reason"] or "hyperframes is not available")
+    if quality not in ("draft", "standard", "high"):
+        raise VideoError(f"quality must be draft, standard or high, not {quality!r}")
+    out_abs = out if out.is_absolute() else (Path.cwd() / out)
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        argv = providers.hyperframes_argv(
+            provider["path"], ["render", "--output", str(out_abs), "--quality", quality]
+        )
+    except ValueError as exc:
+        raise VideoError(str(exc)) from None
+    env = dict(os.environ)
+    env.setdefault("HYPERFRAMES_NO_TELEMETRY", "1")
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=3600, cwd=str(project), env=env,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VideoError(f"hyperframes render did not finish: {exc}") from None
+    if proc.returncode != 0:
+        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-12:])
+        raise VideoError(f"hyperframes render failed (exit {proc.returncode}): {tail}")
+    if not out_abs.is_file() or out_abs.stat().st_size == 0:
+        raise VideoError(f"hyperframes render produced no output at {out_abs}")
+    result = {
+        "source": str(project),
+        "path": str(out_abs),
+        "provider": "hyperframes",
+        "version": provider["version"],
+        "quality": quality,
+        "bytes": out_abs.stat().st_size,
+    }
+    ffmpeg = providers.ffmpeg_provider()
+    if ffmpeg["available"]:
+        try:
+            meta = info(ffmpeg["path"], out_abs)
+            result.update({k: meta[k] for k in ("width", "height", "fps", "duration", "codec", "pix_fmt")})
+        except VideoError:
+            pass  # the render bytes are the proof; the probe is decoration here
+    return result

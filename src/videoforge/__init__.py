@@ -1,8 +1,8 @@
-"""Video-Forge: editorial video finishing (reframe, loudness, platform exports) through FFmpeg.
+"""Video-Forge: editorial video finishing (reframe, loudness, platform exports, captions, HTML renders).
 
 Sibling of AssetForge. AssetForge owns asset-video (loops, retimes, timecode, frames);
 Video-Forge owns finishing a clip for viewers. Providers are detected and called,
 never installed or modified by this package.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

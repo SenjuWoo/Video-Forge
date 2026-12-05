@@ -13,7 +13,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, media, providers
+from . import __version__, captions, media, providers
 
 
 def _emit(payload: dict) -> None:
@@ -66,6 +66,16 @@ def _dispatch(args: argparse.Namespace) -> int:
         return _doctor()
     if args.command == "providers":
         _emit({"schema": 1, "version": __version__, "providers": providers.all_providers()})
+        return 0
+
+    if args.command == "captions":
+        # Handled before the FFmpeg gate: captions checks its own providers so a
+        # missing speech runtime reports its own hint (exit 4) even where
+        # FFmpeg is absent, and a missing input reports exit 3 first.
+        _emit(captions.captions(Path(args.src), Path(args.out), args.format, args.language))
+        return 0
+    if args.command == "render":
+        _emit(media.render_project(Path(args.src), Path(args.out), args.quality))
         return 0
 
     ffmpeg = _ffmpeg()
@@ -122,6 +132,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--preset", default="shorts", choices=["shorts", "reels", "youtube"])
     p.add_argument("--json", action="store_true")
 
+    p = sub.add_parser("captions")
+    p.add_argument("src")
+    p.add_argument("out", help="caption file to write (.srt or .vtt)")
+    p.add_argument("--format", choices=["srt", "vtt"], help="caption format (default: from the output suffix, else srt)")
+    p.add_argument("--language", help="optional spoken language (e.g. en); default auto-detect")
+    p.add_argument("--json", action="store_true")
+
+    p = sub.add_parser("render")
+    p.add_argument("src", help="HyperFrames project folder (its index.html is the composition)")
+    p.add_argument("out", help="MP4 to write")
+    p.add_argument("--quality", default="standard", choices=["draft", "standard", "high"])
+    p.add_argument("--json", action="store_true")
+
     p = sub.add_parser("fetch")
     p.add_argument("url")
     p.add_argument("outdir")
@@ -138,7 +161,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _dispatch(args)
     except media.ProviderUnavailable as exc:
-        hint = "install FFmpeg (winget install Gyan.FFmpeg) or set FFMPEG_EXE" if "ffmpeg" in str(exc).lower() or "ffprobe" in str(exc).lower() else "see `videoforge providers --json`"
+        if "audio-setup speech" in str(exc):
+            hint = "assetforge audio-setup speech"
+        elif "ffmpeg" in str(exc).lower() or "ffprobe" in str(exc).lower():
+            hint = "install FFmpeg (winget install Gyan.FFmpeg) or set FFMPEG_EXE"
+        else:
+            hint = "see `videoforge providers --json`"
         return _error(str(exc), exc.code, exc.kind, hint)
     except media.InputMissing as exc:
         return _error(str(exc), exc.code, exc.kind)
