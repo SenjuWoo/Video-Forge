@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "video-forge",
+  "entry": {
+    "title": "Video-Forge",
+    "repo": null,
+    "install": {
+      "kind": "git_checkout",
+      "entrypoint": "Install.ps1"
+    },
+    "update": {
+      "entrypoint": "Install.ps1",
+      "note": "rebuilds the repo-local .venv from the checkout; no remote exists yet"
+    },
+    "uninstall": {
+      "entrypoint": ["Install.ps1", "-Uninstall"]
+    },
+    "doctor": {
+      "entrypoint": ["videoforge", "doctor", "--json"]
+    },
+    "verify": {
+      "entrypoint": ["videoforge", "providers", "--json"]
+    },
+    "launchers": ["videoforge.cmd"],
+    "markers": ["VERSION", "src/videoforge/__init__.py", "Install.ps1"],
+    "capabilities": {
+      "cli": "videoforge",
+      "list": ["videoforge", "providers", "--json"],
+      "route": ["videoforge", "info", "<path>", "--json"],
+      "mcp": false,
+      "skills": [],
+      "gui": false
+    },
+    "requires": [
+      "python 3.11+",
+      "FFmpeg required",
+      "yt-dlp optional (fetch)",
+      "Node.js optional (future HTML-to-MP4)"
+    ],
+    "platforms": ["windows", "linux", "macos"],
+    "notes": "Editorial video finishing (reframe, loudness, platform exports). Sibling of AssetForge, which owns asset-video. Local Git only, not published."
+  }
+}

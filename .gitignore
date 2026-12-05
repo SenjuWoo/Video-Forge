@@ -1,0 +1,14 @@
+.venv/
+.venv.new/
+.venv.prev/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+*.log
+*.mp4
+*.mov
+*.mkv
+*.webm

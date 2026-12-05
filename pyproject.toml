@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "videoforge"
+version = "0.1.0"
+description = "Editorial video finishing for coding agents: reframe, loudness and platform exports through FFmpeg"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "SenjuWoo"}]
+dependencies = []
+
+[project.scripts]
+videoforge = "videoforge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
