@@ -36,7 +36,7 @@ jobs:
         shell: powershell
         run: |
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg -y }
-          ffmpeg -version | Select-Object -First 1
+          ffmpeg -version
       - name: Install
         run: python -m pip install -e .
       - name: Version agreement
