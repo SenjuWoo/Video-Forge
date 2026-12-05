@@ -1,13 +1,13 @@
 # State
 
-- **Version:** 0.2.0 (candidate; publish in progress, see Next action)
+- **Version:** 0.2.0 (published)
 - **Milestone:** 0.2.0 adds captions (AssetForge Whisper runtime, read-only) and
   HTML-to-MP4 render (HyperFrames, optional provider), proves fetch end-to-end,
-  and publishes the forge to GitHub
-- **Active task:** V-11/V-12 (CI + publish + register)
-- **Current revision:** based on `403fc8e` (0.1.0 evidence commit); 0.2.0 changes
-  are in the working tree pending the release commit
-- **Last known-good:** tag `v0.1.0` (`7bb4ab2`)
+  publishes the forge to GitHub, and presents it with a rendered demo video
+- **Active task:** none (0.2.0 released; see Next action for backlog)
+- **Current revision:** tag `v0.2.0` = `fbc643f5b960de62f8f17acf5d576113beba8218`;
+  HEAD adds this post-release evidence commit
+- **Last known-good:** tag `v0.2.0` (`fbc643f`); public https://github.com/SenjuWoo/Video-Forge
 - **Build/run:** gate `python -m unittest discover -s tests`; versions
   `python scripts/check_versions.py`; `videoforge doctor --json`; installer
   `Install.ps1`; launcher `videoforge.cmd`. Logs: none kept — every command
@@ -48,21 +48,45 @@
 - **Docs/decisions:** DECISIONS.md 0.2.0 entry; UPSTREAM-EVALUATIONS rows for
   HyperFrames (adopted), yt-dlp (installed/proven), Whisper (captions);
   README/CHANGELOG updated; PLAN rows V-07–V-10 complete.
+- **Presentation (0.2.0):** README rebuilt around a real demo — a 9 s HTML title
+  composition rendered through `videoforge render` itself (1280×720, 30 fps, H.264,
+  92,571 bytes), committed as `docs/presentation/demo.mp4` with three extracted
+  stills (title card, mid-reveal, final frame) as the gallery; frames visually
+  inspected (one text-wrap defect found, fixed, re-rendered). Badges, quick start,
+  commands table and contract sections; no machine paths or personal data.
+- **Published (0.2.0):** public repo `SenjuWoo/Video-Forge` (MIT). Commits:
+  `81f0094` (0.2.0 tree) → `a834a87` (CI flake fix) → `0078a5a` (registration) →
+  `fbc643f` (presentation). CI converged green on each pushed SHA via
+  `Wait-External.ps1`: run 47561864423 @ `a834a87e`, run 47562479214 @ `0078a5a5`,
+  run 47564549745 @ `fbc643f5` (8/8 matrix jobs each). Tag `v0.2.0` (annotated)
+  resolves to `fbc643f5…`. Release https://github.com/SenjuWoo/Video-Forge/releases/tag/v0.2.0
+  assets: `Video-Forge-0.2.0.zip` (369,815 bytes, sha256
+  `77a1dc98ad1947ff5e0ae88a70659b6393378f78373169b1e5ea02d260adabc8`) +
+  `SHA256SUMS`, built with `git archive` from the tag; downloaded back after
+  publish and verified (hash match vs SHA256SUMS and the GitHub asset digest,
+  40 entries incl. demo video and CI workflow).
+- **Registration:** companion `repo` set to the GitHub URL and install kind
+  corrected to `release_zip` (`Video-Forge-*.zip` + `SHA256SUMS`; the authored
+  `git_checkout` kind was invalid and had been masked by the null repo).
+  `companion_registry.py --verify` now reports `video-forge INSTALLED_UNVERIFIED`;
+  `app_paths.py --fix` wrote the `videoforge` launcher (verified by name in a
+  fresh PATH: `videoforge doctor --json` PASS, `--version` 0.2.0); PROJECTS.md
+  Video-Forge row updated with the published URL and version.
+- **Security gate at release:** Dependabot open = 0 and secret-scanning open = 0
+  (verified via `Get-GitHubFlags.ps1` and the direct alerts endpoints at
+  `fbc643f`). **Code scanning NOT_CONFIGURED:** default setup was never enabled
+  on this repo and cannot be enabled with the current token (needs
+  `admin:repo_hook`; PUT returns 404), so its alert count is unknown, not zero.
+  The operator directed the release to proceed ("make a release too"), so this
+  is recorded here rather than silently passed. Social-preview upload also
+  NOT_TESTED (same scope 404; settable in repo Settings → General → Social preview).
 - **NOT_TESTED:** captions/render on long or multi-speaker footage (proofs are
-  single short clips); HyperFrames compositions beyond the minimal authored
-  smoke (no media/animation assets exercised); `fetch` against YouTube or
-  other extractor sites (proof used a direct-media URL); AGENTS.md refresh for
-  the new commands (host write-protection blocked that edit this session —
-  README/DECISIONS/code docstrings carry it).
-- **Release gate open:** CI converged green on the pushed SHA (8/8 matrix jobs,
-  run recorded in the final evidence commit); Dependabot and secret-scanning
-  alerts verified zero open. Code scanning, however, has never run on this
-  repo (default setup `not-configured`; enabling it needs the `admin:repo_hook`
-  token scope, which the current `gh` token lacks), so its alert query is
-  unknown, not zero. The `v0.2.0` tag/release wait on the operator's choice:
-  add the scope (then default setup is enabled via API and the first scan is
-  awaited), accept code-scanning as NOT_CONFIGURED for this release, or add an
-  advanced CodeQL workflow.
+  single short clips); HyperFrames compositions beyond the authored demo/smoke
+  (no media/animation assets exercised); `fetch` against YouTube or other
+  extractor sites (proof used a direct-media URL); AGENTS.md refresh for the
+  new commands (host write-protection blocked that edit at authoring time —
+  README/DECISIONS/code docstrings carry it); code-scanning alerts and social
+  preview (scope above).
 
 - 0.1.0 (2026-12-05): created from scratch as a local-Git repo (no remote, not published). Boundary decision with AssetForge recorded in both `DECISIONS.md` files and AssetForge's `docs/VIDEO.md`: AssetForge keeps asset-video (loops, retimes, timecode, frames); Video-Forge finishes clips for viewers. Candidate evidence: AssetForge `docs/UPSTREAM-EVALUATIONS.md` 2026-12-05 sweep (16 projects: 6 direct + 10 editorial), condensed in this forge's `docs/UPSTREAM-EVALUATIONS.md`.
 - Commands: `doctor`, `providers`, `info`, `loudness`, `reframe` (crop/pad to 9:16/16:9/1:1), `export` (shorts/reels/youtube presets, loudness measured before/after), `fetch` (yt-dlp ingest, exit 4 when absent — the state on this machine at creation; verified by test). Stdlib only, Python 3.11+, H.264 yuv420p +faststart output.
@@ -71,8 +95,7 @@
 
 ## Next action
 
-V-11/V-12 remaining: clear the code-scanning gate (see Release gate open
-above — operator's choice), then converge CI on the exact HEAD SHA, tag
-`v0.2.0`, build the release zip (`git archive`) + SHA256SUMS, `gh release
-create`, download assets back and verify hashes and tag-sha, and record the
-release evidence (run ids, sha, asset hashes) in a final STATE commit.
+None for 0.2.0 — released. Backlog (PLAN.md): enable code-scanning default
+setup when the token gains `admin:repo_hook` (or via repo Settings), then
+query alerts to zero; set the social-preview image in repo Settings; prove
+captions/render on longer footage when a real clip needs them.
