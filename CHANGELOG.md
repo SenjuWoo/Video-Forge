@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 — 2026-12-06
+
+Presentation-only patch on 0.2.0: no runtime code changed.
 
 ### Changed
 
@@ -10,7 +12,7 @@
 - Reference material: the MIT awesome-opus5-5-videos prompt gallery is
   vendored under `reference/opus5-5-videos/` (licence retained) as
   inspiration for HTML `render` compositions. It is not runtime code and
-  not a dependency, and it is not in the v0.2.0 release zip.
+  not a dependency, and it is excluded from the release zip (main only).
 
 ## 0.2.0 — 2026-12-05
 

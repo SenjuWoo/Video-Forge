@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "videoforge"
-version = "0.2.0"
+version = "0.2.1"
 description = "Editorial video finishing for coding agents: reframe, loudness, platform exports, captions and HTML-to-MP4 renders"
 readme = "README.md"
 requires-python = ">=3.11"

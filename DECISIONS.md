@@ -2,6 +2,22 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-06 — 0.2.1
+
+- **Cut v0.2.1 now as a presentation-only patch.** The runtime is identical
+  to 0.2.0 (`src/`, `tests/`, `pyproject.toml`, installer and workflows have
+  no diff since `v0.2.0`); the user-visible change is that the tagged
+  README now embeds the demo as an animated GIF, which GitHub renders,
+  instead of relying on a repo MP4. Holding would leave the `v0.2.0` tag
+  snapshot presenting the demo the way GitHub cannot play for no saving —
+  the patch is docs/presentation only and the release zip proves it.
+- **The vendored prompt gallery does not ship in the release zip.** It stays
+  on `main` as reference material; release zips are built with
+  `git archive … -- . ':(exclude)reference'`, so `reference/` is excluded
+  while runtime, presentation assets (including `demo.gif`) and tests are
+  in. Its MIT licence file travels with the vendored copy in the repo.
+  Future releases inherit this exclusion unless this entry is superseded.
+
 ## 2026-12-05 — post-0.2.0 (main, unreleased)
 
 - **The awesome-opus5-5-videos prompt gallery is vendored as reference
@@ -9,9 +25,8 @@ Policy choices that outlive one release. Newest first.
   file travels with it; commit `cb7d3c3`). The 703 prompts are HTML/Canvas/
   SVG/Three.js animation recipes — the same medium `render` turns into MP4 —
   so an agent authoring a composition can study proven prompts in-repo. It
-  is never executed, imported or installed; whether it ships in a release
-  zip is an open packaging decision recorded in STATE.md (a `git archive`
-  release would include it as-is).
+  is never executed, imported or installed; release-zip inclusion was
+  decided at 0.2.1 (2026-12-06, above): excluded from the zip, main only.
 - **README demo presentation:** GitHub does not play repo-committed MP4s
   inline, so the demo is embedded as an animated GIF
   (`docs/presentation/demo.gif`, commits `27a93bf`/`87464df`) with the MP4

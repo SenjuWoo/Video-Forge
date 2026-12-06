@@ -1,15 +1,20 @@
 # State
 
-- **Version:** 0.2.0 (published)
-- **Milestone:** 0.2.0 adds captions (AssetForge Whisper runtime, read-only) and
-  HTML-to-MP4 render (HyperFrames, optional provider), proves fetch end-to-end,
-  publishes the forge to GitHub, and presents it with a rendered demo video
-- **Active task:** none (0.2.0 released; see Next action for backlog)
+- **Version:** 0.2.1 (presentation patch on 0.2.0; runtime unchanged)
+- **Milestone:** 0.2.1 makes the tagged README present the demo the way GitHub
+  renders it (animated GIF, MP4 kept for download) and settles the vendored
+  prompt gallery as main-only reference material (excluded from the release
+  zip). 0.2.0 added captions (AssetForge Whisper runtime, read-only) and
+  HTML-to-MP4 render (HyperFrames, optional provider), proved fetch
+  end-to-end, published the forge to GitHub, and presented it with a rendered
+  demo video
+- **Active task:** releasing 0.2.1 (this commit is the tagged tree; release
+  evidence is recorded in the follow-up state commit)
 - **Current revision:** tag `v0.2.0` = `fbc643f5b960de62f8f17acf5d576113beba8218`;
-  main is 3 commits past it: `27a93bf` (demo embedded in README),
-  `87464df` (animated GIF demo), `cb7d3c3a86176d72c4d36c4e6d1927ad2f3cdcea`
+  post-0.2.0 presentation/gallery commits `27a93bf`, `87464df`, `cb7d3c3`
   (vendored `reference/opus5-5-videos/` prompt gallery, MIT, its licence
-  file travels with it). CI green on `cb7d3c3` (run 47588703156).
+  file travels with it) plus the 0.2.1 version/decision commit on top.
+  CI green on `2a9cd83` (run 47591721110) before the bump.
 - **Last known-good:** tag `v0.2.0` (`fbc643f`); public https://github.com/SenjuWoo/Video-Forge
 - **Build/run:** gate `python -m unittest discover -s tests`; versions
   `python scripts/check_versions.py`; `videoforge doctor --json`; installer
@@ -90,9 +95,27 @@
   prompt gallery under `reference/opus5-5-videos/` as inspiration material
   for `render` compositions (licence file retained; decision recorded in
   `DECISIONS.md`). CI green on `cb7d3c3` (run 47588703156).
+- **0.2.1 release call (2026-12-06): cut now, presentation-only.** Runtime
+  diff since `v0.2.0` is empty (`src/`, `tests/`, workflows, installer,
+  pyproject apart from the version string). Gallery audit: 707 tracked
+  files, 1,675,403 bytes — 703 `prompts/*.md` + gallery `README.md` +
+  `LICENSE` (MIT, `Copyright (c) 2026 yihui-dev`, intact) +
+  `data/videos.json` (813,423 bytes, parses as a 703-entry list) +
+  `.gitignore` (`.DS_Store` only); no executable/runtime code, and no
+  `src/`/`scripts/`/`tests/` reference to `reference/`. Presentation
+  audit: `demo.gif` 54,174 bytes, 640×360, GIF89a, 108 frames at 12 fps
+  (9 s, matching the 1280×720/270-frame MP4); README GIF embed and MP4
+  download link both resolve (local paths exist; GitHub URLs return 200);
+  a mid-demo GIF frame was extracted and visually verified legible.
+  Packaging decision (supersedes the former open question): the gallery
+  stays on main only and is excluded from release zips via
+  `git archive … -- . ':(exclude)reference'`; runtime/presentation/tests
+  ship. See DECISIONS.md 2026-12-06.
 - **Re-verified 2026-12-06:** `python -m unittest discover -s tests` → 22 tests
   OK (2 skipped: the gated real-Whisper and fetch-with-yt-dlp tests),
-  `scripts/check_versions.py` exit 0, `videoforge doctor --json` PASS exit 0.
+  `scripts/check_versions.py` exit 0 (re-run after the 0.2.1 bump:
+  `versions agree: 0.2.1`; `--version` prints `videoforge 0.2.1`),
+  `videoforge doctor --json` PASS exit 0.
   Doctor reports yt-dlp WARNING only in shells whose PATH snapshot predates
   the winget install: `yt-dlp.exe` 2026.11.23 runs directly from its winget
   package dir, which is on the user PATH (verified 2026-12-06).
@@ -112,10 +135,10 @@
 
 ## Next action
 
-None for 0.2.0 — released. Backlog (PLAN.md): enable code-scanning default
-setup when the token gains `admin:repo_hook` (or via repo Settings), then
-query alerts to zero; set the social-preview image in repo Settings; prove
-captions/render on longer footage when a real clip needs them; decide at the
-next release whether `reference/opus5-5-videos/` (inspiration material, ~700
-files) ships in the release zip or stays on main only — a
-`git archive` of the tag would include it as-is.
+None for 0.2.1 (see Completed for the release evidence once recorded).
+Backlog (PLAN.md): enable code-scanning default setup when the token gains
+`admin:repo_hook` (or via repo Settings), then query alerts to zero; set the
+social-preview image in repo Settings; prove captions/render on longer
+footage when a real clip needs them. The `reference/opus5-5-videos/`
+release-zip question is decided (2026-12-06): main only, excluded from
+release zips — see DECISIONS.md.
