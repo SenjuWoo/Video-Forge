@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Public presentation: the README demo is now also embedded as an animated
+  GIF (`docs/presentation/demo.gif`), because GitHub does not play
+  repo-committed MP4 files inline; the MP4 remains in the repo for download.
+- Reference material: the MIT awesome-opus5-5-videos prompt gallery is
+  vendored under `reference/opus5-5-videos/` (licence retained) as
+  inspiration for HTML `render` compositions. It is not runtime code and
+  not a dependency, and it is not in the v0.2.0 release zip.
+
 ## 0.2.0 — 2026-12-05
 
 ### New

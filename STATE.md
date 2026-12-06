@@ -6,7 +6,10 @@
   publishes the forge to GitHub, and presents it with a rendered demo video
 - **Active task:** none (0.2.0 released; see Next action for backlog)
 - **Current revision:** tag `v0.2.0` = `fbc643f5b960de62f8f17acf5d576113beba8218`;
-  HEAD adds this post-release evidence commit
+  main is 3 commits past it: `27a93bf` (demo embedded in README),
+  `87464df` (animated GIF demo), `cb7d3c3a86176d72c4d36c4e6d1927ad2f3cdcea`
+  (vendored `reference/opus5-5-videos/` prompt gallery, MIT, its licence
+  file travels with it). CI green on `cb7d3c3` (run 47588703156).
 - **Last known-good:** tag `v0.2.0` (`fbc643f`); public https://github.com/SenjuWoo/Video-Forge
 - **Build/run:** gate `python -m unittest discover -s tests`; versions
   `python scripts/check_versions.py`; `videoforge doctor --json`; installer
@@ -80,12 +83,26 @@
   The operator directed the release to proceed ("make a release too"), so this
   is recorded here rather than silently passed. Social-preview upload also
   NOT_TESTED (same scope 404; settable in repo Settings → General → Social preview).
+- **Post-0.2.0 on main (2026-12-05, not in the v0.2.0 release zip):**
+  README now embeds the demo the way GitHub renders it (`27a93bf`, then the
+  animated `docs/presentation/demo.gif` at `87464df` — repo MP4s do not play
+  inline on GitHub); `cb7d3c3` vendors the MIT `awesome-opus5-5-videos`
+  prompt gallery under `reference/opus5-5-videos/` as inspiration material
+  for `render` compositions (licence file retained; decision recorded in
+  `DECISIONS.md`). CI green on `cb7d3c3` (run 47588703156).
+- **Re-verified 2026-12-06:** `python -m unittest discover -s tests` → 22 tests
+  OK (2 skipped: the gated real-Whisper and fetch-with-yt-dlp tests),
+  `scripts/check_versions.py` exit 0, `videoforge doctor --json` PASS exit 0.
+  Doctor reports yt-dlp WARNING only in shells whose PATH snapshot predates
+  the winget install: `yt-dlp.exe` 2026.11.23 runs directly from its winget
+  package dir, which is on the user PATH (verified 2026-12-06).
 - **NOT_TESTED:** captions/render on long or multi-speaker footage (proofs are
   single short clips); HyperFrames compositions beyond the authored demo/smoke
   (no media/animation assets exercised); `fetch` against YouTube or other
   extractor sites (proof used a direct-media URL); AGENTS.md refresh for the
-  new commands (host write-protection blocked that edit at authoring time —
-  README/DECISIONS/code docstrings carry it); code-scanning alerts and social
+  new commands (host write-protection still blocks that edit — the approval
+  prompt timed out again on 2026-12-06; README/DECISIONS/code docstrings
+  carry it); code-scanning alerts and social
   preview (scope above).
 
 - 0.1.0 (2026-12-05): created from scratch as a local-Git repo (no remote, not published). Boundary decision with AssetForge recorded in both `DECISIONS.md` files and AssetForge's `docs/VIDEO.md`: AssetForge keeps asset-video (loops, retimes, timecode, frames); Video-Forge finishes clips for viewers. Candidate evidence: AssetForge `docs/UPSTREAM-EVALUATIONS.md` 2026-12-05 sweep (16 projects: 6 direct + 10 editorial), condensed in this forge's `docs/UPSTREAM-EVALUATIONS.md`.
@@ -98,4 +115,7 @@
 None for 0.2.0 — released. Backlog (PLAN.md): enable code-scanning default
 setup when the token gains `admin:repo_hook` (or via repo Settings), then
 query alerts to zero; set the social-preview image in repo Settings; prove
-captions/render on longer footage when a real clip needs them.
+captions/render on longer footage when a real clip needs them; decide at the
+next release whether `reference/opus5-5-videos/` (inspiration material, ~700
+files) ships in the release zip or stays on main only — a
+`git archive` of the tag would include it as-is.

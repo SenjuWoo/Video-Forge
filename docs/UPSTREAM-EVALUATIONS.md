@@ -18,6 +18,7 @@ the two forges cannot drift into opposite claims.
 | [Three.js Skills](https://github.com/CloudAI-X/threejs-skills) | MIT | Agent-skill companion targeting three r186 (teardown's three 0.186.1). Relevant to AssetForge's img2threejs/teardown previews, recorded there. |
 | [MotionClone](https://github.com/LPengYang/MotionClone) | none detected | **Rejected.** Research code, no licence detected, last push 2025-06. No licence → no vendoring. |
 | [Whisper](https://github.com/openai/whisper) | MIT | Runs inside AssetForge's `audio-speech` runtime (`whisper-large-v3-turbo`). Since 0.2.0 `videoforge captions` detects that runtime read-only and runs its own timestamp worker inside its interpreter; it never builds a second copy. |
+| Awesome Opus 5.5 Videos prompt gallery (vendored at `reference/opus5-5-videos/`, commit `cb7d3c3`) | MIT | Reference material for `render` compositions: 703 prompts for code-written animation (HTML/Canvas/SVG/Three.js) with the videos they produced. Its licence file travels with the vendored copy. Not runtime code, never executed or installed; release-zip inclusion is an open packaging decision — see STATE.md. |
 
 AssetForge-side verdicts (Rapier, postprocessing, transformers.js, Vite rejected;
 meshoptimizer and Playwright already integrated through glTF-Transform and teardown)

@@ -2,6 +2,21 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-05 — post-0.2.0 (main, unreleased)
+
+- **The awesome-opus5-5-videos prompt gallery is vendored as reference
+  material** under `reference/opus5-5-videos/` (MIT, yihui-dev; its licence
+  file travels with it; commit `cb7d3c3`). The 703 prompts are HTML/Canvas/
+  SVG/Three.js animation recipes — the same medium `render` turns into MP4 —
+  so an agent authoring a composition can study proven prompts in-repo. It
+  is never executed, imported or installed; whether it ships in a release
+  zip is an open packaging decision recorded in STATE.md (a `git archive`
+  release would include it as-is).
+- **README demo presentation:** GitHub does not play repo-committed MP4s
+  inline, so the demo is embedded as an animated GIF
+  (`docs/presentation/demo.gif`, commits `27a93bf`/`87464df`) with the MP4
+  kept in-repo for download.
+
 ## 2026-12-05 — 0.2.0
 
 - **`captions` ships on AssetForge's Whisper runtime, read-only.** Video-Forge detects
