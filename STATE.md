@@ -1,6 +1,6 @@
 # State
 
-- **Version:** 0.2.1 (presentation patch on 0.2.0; runtime unchanged)
+- **Version:** 0.2.1 (published; presentation patch on 0.2.0, runtime unchanged)
 - **Milestone:** 0.2.1 makes the tagged README present the demo the way GitHub
   renders it (animated GIF, MP4 kept for download) and settles the vendored
   prompt gallery as main-only reference material (excluded from the release
@@ -8,14 +8,13 @@
   HTML-to-MP4 render (HyperFrames, optional provider), proved fetch
   end-to-end, published the forge to GitHub, and presented it with a rendered
   demo video
-- **Active task:** releasing 0.2.1 (this commit is the tagged tree; release
-  evidence is recorded in the follow-up state commit)
-- **Current revision:** tag `v0.2.0` = `fbc643f5b960de62f8f17acf5d576113beba8218`;
-  post-0.2.0 presentation/gallery commits `27a93bf`, `87464df`, `cb7d3c3`
-  (vendored `reference/opus5-5-videos/` prompt gallery, MIT, its licence
-  file travels with it) plus the 0.2.1 version/decision commit on top.
-  CI green on `2a9cd83` (run 47591721110) before the bump.
-- **Last known-good:** tag `v0.2.0` (`fbc643f`); public https://github.com/SenjuWoo/Video-Forge
+- **Active task:** none (0.2.1 released; see Next action for backlog)
+- **Current revision:** tag `v0.2.1` = `500f41c9802d2be875871471e1252872f7a68c8b`
+  (release commit `d139cae` + QUALITY.md assessment commit); earlier tag
+  `v0.2.0` = `fbc643f5b960de62f8f17acf5d576113beba8218`. This evidence commit
+  sits directly on the tag. CI green on the tagged SHA (run 47599030867,
+  8/8 matrix jobs).
+- **Last known-good:** tag `v0.2.1` (`500f41c`); public https://github.com/SenjuWoo/Video-Forge
 - **Build/run:** gate `python -m unittest discover -s tests`; versions
   `python scripts/check_versions.py`; `videoforge doctor --json`; installer
   `Install.ps1`; launcher `videoforge.cmd`. Logs: none kept — every command
@@ -111,6 +110,27 @@
   stays on main only and is excluded from release zips via
   `git archive … -- . ':(exclude)reference'`; runtime/presentation/tests
   ship. See DECISIONS.md 2026-12-06.
+- **Published (0.2.1):** commits `d139cae` (version/decision) → `500f41c`
+  (QUALITY.md assessment, verdict usable-with-gaps, assessed at `d139cae`;
+  the push hook required it). Pushed, then CI converged green on the exact
+  tagged SHA `500f41c9802d2be875871471e1252872f7a68c8b` (run 47599030867,
+  8/8 matrix jobs success; check-runs 9/9 incl. dependency graph).
+  Repo inbox clear at the tag: open PRs 0, issues 0, Dependabot alerts 0,
+  secret-scanning alerts 0 (direct alerts endpoints + repo_inbox.py);
+  code-scanning still NOT_CONFIGURED (404 `no analysis found`, needs
+  `admin:repo_hook` — unchanged from 0.2.0, count unknown not zero).
+  Tag `v0.2.1` (annotated) resolves to `500f41c…` (verified locally, via
+  `gh api …/commits/v0.2.1`, and via `ls-remote`). Release
+  https://github.com/SenjuWoo/Video-Forge/releases/tag/v0.2.1 assets:
+  `Video-Forge-0.2.1.zip` (421,453 bytes, sha256
+  `d1e9c8bd902ed57c813f081c642b553b50f393cbda49f5b8d243f7e6cdbc4f66`) +
+  `SHA256SUMS`, built twice with `TZ=UTC git archive --format=zip
+  --prefix=Video-Forge-0.2.1/ v0.2.1 -- . ':(exclude)reference'`
+  (byte-identical rebuilds), downloaded back after publish and verified
+  byte-identical to the local build (hash matches SHA256SUMS and the
+  GitHub asset digest). Zip listing: 42 entries, gallery
+  `reference/` absent, `docs/presentation/demo.gif` + `demo.mp4` present,
+  `VERSION` inside reads 0.2.1 — the stated inclusion decision holds.
 - **Re-verified 2026-12-06:** `python -m unittest discover -s tests` → 22 tests
   OK (2 skipped: the gated real-Whisper and fetch-with-yt-dlp tests),
   `scripts/check_versions.py` exit 0 (re-run after the 0.2.1 bump:
@@ -135,9 +155,9 @@
 
 ## Next action
 
-None for 0.2.1 (see Completed for the release evidence once recorded).
-Backlog (PLAN.md): enable code-scanning default setup when the token gains
-`admin:repo_hook` (or via repo Settings), then query alerts to zero; set the
+None for 0.2.1 — released (evidence above). Backlog (PLAN.md): enable
+code-scanning default setup when the token gains `admin:repo_hook` (or
+via repo Settings), then query alerts to zero; set the
 social-preview image in repo Settings; prove captions/render on longer
 footage when a real clip needs them. The `reference/opus5-5-videos/`
 release-zip question is decided (2026-12-06): main only, excluded from
