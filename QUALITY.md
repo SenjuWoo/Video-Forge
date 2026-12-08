@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.3.0
-Commit: 3003f9a
+Commit: c2f5a37
 Date: 2026-12-08
 Assessor: Claude Code Opus 5.5 (audit + upgrade session) plus an independent Sonnet verifier (first pass FAIL: 3 defects - installer rollback rename race, burned captions drifting under --start, silent export at 44.1 kHz - all fixed with a regression test each and re-run)
 Verdict: usable-with-gaps
