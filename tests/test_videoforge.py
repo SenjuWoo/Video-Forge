@@ -224,6 +224,22 @@ class RealRun(unittest.TestCase):
         # cue times taken as output time (the old bug) -0.065.
         self.assertGreater(_ssim(a, b) - _ssim(p, b), 0.03)
 
+    def test_start_on_sparse_keyframe_ts_keeps_video(self) -> None:
+        # MPEG-TS, one keyframe, non-zero start time: FFmpeg's input seek decodes no video and
+        # still exits 0 (0.3.0 shipped an audio-only "reframe" for this). Exact seek must recover.
+        ts = self.dir / "sparse.ts"
+        _ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25:duration=5", "-f", "lavfi", "-i", "sine=duration=5",
+            "-c:v", "libx264", "-g", "300", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+            "-output_ts_offset", "3.1", "-f", "mpegts", str(ts))
+        out = self.dir / "sparse_cut.mp4"
+        code, payload = _cli("reframe", str(ts), str(out), "--aspect", "16:9", "--size", "640x360", "--start", "1")
+        self.assertEqual(code, 0, payload)
+        meta = media.info(FFMPEG, out)
+        self.assertTrue(meta["video"], meta)
+        self.assertAlmostEqual(meta["duration"], 4.0, delta=0.2)
+        code, payload = _cli("thumbnail", str(ts), str(self.dir / "sparse.png"), "--at", "1")
+        self.assertEqual(code, 0, payload)
+
     def test_thumbnail_sized_and_timed(self) -> None:
         result = media.thumbnail(FFMPEG, self.clip, self.dir / "thumb.jpg", size="1280x720")
         self.assertEqual((result["width"], result["height"]), (1280, 720))

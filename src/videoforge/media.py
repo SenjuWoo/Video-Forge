@@ -512,40 +512,71 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
         raise ProviderUnavailable("this FFmpeg build has no libass `subtitles` filter, needed to burn captions",
                                   hint="use a full FFmpeg build (winget install Gyan.FFmpeg) or set FFMPEG_EXE")
     pre, post = trim
+    offset = _seek_seconds(pre)
     with contextlib.ExitStack() as stack:
-        cwd = None
+        cwd = burn_in = None
         if captions is not None:
             work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="videoforge-burn-")))
             name = "captions" + captions.suffix.lower()
             shutil.copyfile(captions, work / name)
             burn_in = _subtitles_filter(name, style, font_size)
-            offset = _seek_seconds(pre)
-            if offset:
-                # `-ss` before `-i` restarts the clock at 0; cue times are source times, so
-                # libass sees source timestamps and the output clock is restored after it
-                burn_in = f"setpts=PTS+{offset:.3f}/TB,{burn_in},setpts=PTS-STARTPTS"
-            vf = f"{vf},{burn_in}"
             cwd = str(work)
         tmp = stack.enter_context(_atomic(out_abs))
-        cmd = [
-            ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "info" if af else "error", "-y",
-            *pre, "-i", _arg(src), *post, "-map", f"0:{meta['video_stream']}",
-        ]
-        if meta["audio"]:
-            cmd += ["-map", f"0:{meta['audio_stream']}"]
-        cmd += ["-sn", "-dn", "-vf", vf]
-        if meta["audio"]:
-            if af:
-                cmd += ["-af", af]
-            if copy_audio and not af:
-                cmd += ["-c:a", "copy"]
+
+        def command(input_seek: bool) -> list[str]:
+            chain = vf
+            if burn_in:
+                if offset and input_seek:
+                    # `-ss` before `-i` restarts the clock at 0; cue times are source times, so
+                    # libass sees source timestamps and the output clock is restored after it
+                    chain += f",setpts=PTS+{offset:.3f}/TB,{burn_in},setpts=PTS-STARTPTS"
+                else:  # an output-side `-ss` trims after the filters: they already see source time
+                    chain += f",{burn_in}"
+            seek_in, seek_out = (pre, []) if input_seek else ([], pre)
+            cmd = [
+                ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "info" if af else "error", "-y",
+                *seek_in, "-i", _arg(src), *seek_out, *post, "-map", f"0:{meta['video_stream']}",
+            ]
+            if meta["audio"]:
+                cmd += ["-map", f"0:{meta['audio_stream']}"]
+            cmd += ["-sn", "-dn", "-vf", chain]
+            if meta["audio"]:
+                if af:
+                    cmd += ["-af", af]
+                if copy_audio and not af:
+                    cmd += ["-c:a", "copy"]
+                else:
+                    cmd += ["-c:a", "aac", "-b:a", AUDIO_BITRATE]
             else:
-                cmd += ["-c:a", "aac", "-b:a", AUDIO_BITRATE]
-        else:
-            cmd += ["-an"]
-        cmd += [*X264, "-crf", str(crf), "-movflags", "+faststart", "-f", VIDEO_SUFFIXES[out_abs.suffix.lower()],
-                str(tmp)]
-        return _run_proc(cmd, cwd=cwd).stderr
+                cmd += ["-an"]
+            return [*cmd, *X264, "-crf", str(crf), "-movflags", "+faststart",
+                    "-f", VIDEO_SUFFIXES[out_abs.suffix.lower()], str(tmp)]
+
+        stderr = _run_proc(command(True), cwd=cwd).stderr
+        if not _has_video(ffmpeg, tmp):
+            if not offset:
+                raise VideoError("FFmpeg wrote no video frames for this clip",
+                                 hint="check the source with `videoforge info`; it may be damaged")
+            # Input seeking on streams without a usable index (MPEG-TS with sparse keyframes) can
+            # land past the only keyframe and decode nothing; seeking after decode is exact.
+            stderr = _run_proc(command(False), cwd=cwd).stderr
+            if not _has_video(ffmpeg, tmp):
+                raise VideoError(f"FFmpeg wrote no video frames after --start {offset:g}",
+                                 hint="the source may be damaged near that point; try another --start")
+        return stderr
+
+
+def _has_video(ffmpeg: str, path: Path) -> bool:
+    """True when the encode wrote a video stream (FFmpeg exits 0 when a seek decodes nothing)."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    ffprobe = providers.ffprobe_path(ffmpeg)
+    if not ffprobe:
+        raise ProviderUnavailable("ffprobe not found next to ffmpeg or on PATH (or set FFPROBE_EXE)",
+                                  hint=providers.FFMPEG_HINT)
+    out = _run([ffprobe, "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type",
+                "-of", "csv=p=0", str(path)], timeout=600)
+    return "video" in out
 
 
 def _seek_seconds(pre: list[str]) -> float:
@@ -700,17 +731,23 @@ def thumbnail(ffmpeg: str, src: Path, out: Path, *, at: float | None = None, siz
     if size:
         tw, th = _parse_size(size)
         filters.append(shape_filter(tw, th, "crop"))
-    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y"]
-    if seek:
-        cmd += ["-ss", f"{seek:.3f}"]
-    cmd += ["-i", _arg(src), "-map", f"0:{meta['video_stream']}", "-an", "-sn", "-dn"]
-    if filters:
-        cmd += ["-vf", ",".join(filters)]
-    cmd += ["-frames:v", "1", "-update", "1"]
-    if out_abs.suffix.lower() in (".jpg", ".jpeg"):
-        cmd += ["-q:v", "2"]
+    seek_args = ["-ss", f"{seek:.3f}"] if seek else []
+
+    def command(input_seek: bool, tmp: Path) -> list[str]:
+        cmd = [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y", *(seek_args if input_seek else []),
+               "-i", _arg(src), *([] if input_seek else seek_args),
+               "-map", f"0:{meta['video_stream']}", "-an", "-sn", "-dn"]
+        if filters:
+            cmd += ["-vf", ",".join(filters)]
+        cmd += ["-frames:v", "1", "-update", "1"]
+        if out_abs.suffix.lower() in (".jpg", ".jpeg"):
+            cmd += ["-q:v", "2"]
+        return [*cmd, str(tmp)]
+
     with _atomic(out_abs) as tmp:
-        _run([*cmd, str(tmp)])
+        _run(command(True, tmp))
+        if seek_args and (not tmp.is_file() or tmp.stat().st_size == 0):
+            _run(command(False, tmp))  # input seek decoded nothing (sparse-keyframe TS): seek after decode
     probe = info(ffmpeg, out_abs)
     return {
         "source": meta["path"], "path": str(out_abs), "width": probe["width"], "height": probe["height"],

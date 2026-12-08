@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.1 — 2026-12-08
+
+### Fixed
+
+- `reframe`/`export` with `--start` on a stream without a usable seek index (MPEG-TS with
+  sparse keyframes and a non-zero start time) wrote an audio-only file and reported
+  success: FFmpeg's input seek landed past the only keyframe, decoded no video and still
+  exited 0. Every encode now checks that a video stream was written; if an input seek
+  lost it, the encode is redone with an exact seek after decoding (burned captions
+  stay on source time), and a clip that still yields no video fails with exit 6.
+- `thumbnail --at` on the same kind of source failed with "produced no output"; it now
+  retries with an exact seek.
+
 ## 0.3.0 — 2026-12-08
 
 Full audit and upgrade. Existing commands, flags, JSON keys and exit codes are kept;
