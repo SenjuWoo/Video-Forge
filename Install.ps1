@@ -26,6 +26,15 @@ $swap = Join-Path $Root '.venv.swap'
 Write-Host "Video-Forge $Version installer"
 Write-Host "root: $Root"
 
+# Rename with a short retry: right after a folder rename, Windows (indexer, Defender) can
+# hold a handle on the venv for a moment and the next rename fails with "access denied".
+function Rename-WithRetry([string]$path, [string]$newName) {
+    for ($i = 1; $i -le 20; $i++) {
+        try { Rename-Item -LiteralPath $path -NewName $newName -ErrorAction Stop; return }
+        catch { if ($i -eq 20) { throw } ; Start-Sleep -Milliseconds 250 }
+    }
+}
+
 if ($Uninstall) {
     foreach ($item in $venv, $stage, $previous, $swap) {
         if (Test-Path -LiteralPath $item) {
@@ -40,9 +49,9 @@ if ($Uninstall) {
 if ($Rollback) {
     if (-not (Test-Path -LiteralPath $previous)) { throw "no previous environment to roll back to (.venv.prev missing)" }
     if (Test-Path -LiteralPath $swap) { Remove-Item -LiteralPath $swap -Recurse -Force }
-    if (Test-Path -LiteralPath $venv) { Rename-Item -LiteralPath $venv -NewName '.venv.swap' }
-    Rename-Item -LiteralPath $previous -NewName '.venv'
-    if (Test-Path -LiteralPath $swap) { Rename-Item -LiteralPath $swap -NewName '.venv.prev' }
+    if (Test-Path -LiteralPath $venv) { Rename-WithRetry $venv '.venv.swap' }
+    Rename-WithRetry $previous '.venv'
+    if (Test-Path -LiteralPath $swap) { Rename-WithRetry $swap '.venv.prev' }
     & (Join-Path $venv 'Scripts\python.exe') -m videoforge --version
     if ($LASTEXITCODE -ne 0) { throw "rolled-back environment failed its self-check" }
     Write-Host "rolled back (the replaced environment is now .venv.prev; run -Rollback again to undo)"
@@ -86,8 +95,8 @@ if ($LASTEXITCODE -ne 0) {
 
 if (Test-Path -LiteralPath $venv) {
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
-    Rename-Item -LiteralPath $venv -NewName '.venv.prev'
+    Rename-WithRetry $venv '.venv.prev'
 }
-Rename-Item -LiteralPath $stage -NewName '.venv'
+Rename-WithRetry $stage '.venv'
 & (Join-Path $venv 'Scripts\python.exe') -m videoforge doctor --json | Select-Object -First 5
 Write-Host "installed: .\videoforge.cmd doctor --json"

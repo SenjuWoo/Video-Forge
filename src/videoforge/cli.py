@@ -171,7 +171,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--size", help="explicit WxH (even dimensions); overrides the canonical size for the aspect")
     p.add_argument("--focus", help="crop position X or X,Y from 0 to 1 (default 0.5,0.5 = centre)")
     p.add_argument("--crf", type=int, default=media.DEFAULT_CRF, help="x264 quality, lower is better (default 18)")
-    p.add_argument("--captions", help="caption file (.srt/.vtt/.ass) to burn in at the output size")
+    p.add_argument("--captions", help="caption file (.srt/.vtt/.ass) to burn in at the output size; cue times are the "
+                   "source's (kept in sync with --start)")
     _style_flags(p)
     _trim_flags(p)
     _json_flag(p)
@@ -184,7 +185,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--focus", help="crop position X or X,Y from 0 to 1 (default centre)")
     p.add_argument("--lufs", type=float, help="override the preset's loudness target (default -14)")
     p.add_argument("--crf", type=int, default=media.DEFAULT_CRF, help="x264 quality, lower is better (default 18)")
-    p.add_argument("--captions", help="caption file (.srt/.vtt/.ass) to burn in at the output size")
+    p.add_argument("--captions", help="caption file (.srt/.vtt/.ass) to burn in at the output size; cue times are the "
+                   "source's (kept in sync with --start)")
     _style_flags(p)
     _trim_flags(p)
     _json_flag(p)

@@ -4,21 +4,21 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.2.1
-Commit: d139cae77c48
-Date: 2026-12-06
-Assessor: Hermes agent (Tinsel Alpha), fresh cmd/run/seen checks on the 0.2.1 tree 2026-12-06, not the builder's memory
+Version: 0.3.0
+Commit: 3003f9a
+Date: 2026-12-08
+Assessor: Claude Code Opus 5.5 (audit + upgrade session) plus an independent Sonnet verifier (first pass FAIL: 3 defects - installer rollback rename race, burned captions drifting under --start, silent export at 44.1 kHz - all fixed with a regression test each and re-run)
 Verdict: usable-with-gaps
-Bar: a stranger-ready public release — documented commands, CI green on the exact tagged SHA, a downloadable hash-verified zip, and README media that renders where it is viewed
+Bar: a stranger-ready editorial finishing CLI for agents — correct framing on real-world sources (phone rotation, anamorphic), honest platform loudness, readable captions, a contract that never breaks (JSON on every path), CI green on the tagged SHA, hash-verified release zip
 
 | Dimension | Score | Evidence |
 |---|---|---|
-| Works as asked (every requested feature, end to end) | 4 | cmd: unittest 22 OK (2 gated skips), check_versions agree 0.2.1, doctor PASS exit 0, --version prints videoforge 0.2.1; RealRun tests exercised the FFmpeg commands on a generated clip today |
-| Output quality (look, feel, sound, craft against the bar) | 3 | seen: frame 50 extracted from docs/presentation/demo.gif is legible and uncropped; cmd: ffprobe shows GIF 640x360/108 frames/9 s against the 1280x720 MP4 — the GIF is a deliberate downscale, softer than the MP4 |
-| Robustness (errors, edge cases, bad input, other mods/apps) | 3 | cmd: unit tests cover the exit 3/4 paths today; run: doctor PASS with optional providers WARNING, not FAIL; but the real-Whisper and real-HyperFrames tests skipped (gated/absent in this shell) |
-| Code and data health (structure, no dead or copied leftovers) | 4 | cmd: git diff v0.2.0..HEAD shows no runtime diff apart from version strings; gallery audit counted 707 files/1,675,403 bytes with no executable code and no src/scripts/tests reference to reference/; all tracked JSON parses |
-| Install, docs and packaging (a stranger can use it) | 4 | cmd: every relative README link resolves locally and the GitHub demo/README URLs returned HTTP 200; compare: installer and packaging unchanged from 0.2.0, whose release zip was downloaded back today and hash-matched (77a1dc98…bc8); git archive exclude of reference/ listed cleanly |
-| Evidence (what was really run or seen, not assumed) | 4 | cmd: gate, doctor, version agreement, JSON parse, ffprobe, link checks, gallery counts/license read and zip-listing checks were all run fresh on this tree for 0.2.1; seen: one extracted GIF frame |
+| Works as asked (every requested feature, end to end) | 4 | cmd: unittest 55 OK (2 env-gated skips), gated real tests CaptionsRealTest + HyperframesRealTest OK (98.8 s), ruff clean, check_versions 0.3.0; run: real Whisper captions on a 48.7 s spoken clip, segment (14 cues, last cue ends 48.76 s) and word mode (41 cues, max 20 chars) exit 0; run: HyperFrames 0.10.25 render via npm shim exit 0 (1920x1080 10 s H.264); run: export/reframe/burn/thumbnail/blur/focus/trim on generated clips |
+| Output quality (look, feel, sound, craft against the bar) | 4 | seen: contact sheet — rotated clip now keeps the whole displayed frame (SSIM 0.966 vs reference, was 0.414), anamorphic pad shows 2.37:1 picture, blur fill, left focus crop, shorts-style and boxed burned captions legible; cmd: two-pass export -21.75 -> -14.05 LUFS, normalization linear, TP -10.04, 48 kHz |
+| Robustness (errors, edge cases, bad input, other mods/apps) | 4 | cmd: same-file output refused (source bytes unchanged), silent track valid JSON + export warning, audio-only and cover-art inputs, fetch option injection refused, usage/internal errors JSON, missing ffprobe/yt-dlp/ffmpeg via bogus *_EXE all exercised in the suite; not checked: real long multi-speaker footage, real-network fetch this release |
+| Code and data health (structure, no dead or copied leftovers) | 4 | cmd: ruff (E,F,W,B,UP,SIM) clean; dead hyperframes reason branch, duplicate version helper and unused providers.get removed; one geometry path (shape_filter) shared by reframe/export/thumbnail |
+| Install, docs and packaging (a stranger can use it) | 4 | run: Install.ps1 build, -Rollback swap twice, launcher fallback without .venv (old launcher reproduced ModuleNotFoundError); cmd: git archive with export-ignore lists 0 reference/ entries; README/AGENTS/CHANGELOG list every new flag |
+| Evidence (what was really run or seen, not assumed) | 3 | run: everything above was run this session; real fetch NOT RUN (download not re-authorized, argv unit-tested), CI on the 0.3.0 SHA and release-zip download-back pending until publish |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
@@ -26,12 +26,12 @@ comparing the result, not from reading the code. The verdict can be no better
 than the lowest score allows.
 
 ## Weakest points
-- The README GIF is a 640x360 downscale: readable, but visibly softer than the downloadable MP4, and only one mid-demo frame was inspected this session.
-- The gated real-Whisper `captions` and real HyperFrames `render` paths were not re-run for 0.2.1 (runtime is byte-identical to the 0.2.0-proven tree, but that proof is not fresh).
+- Real-network `fetch` was not re-run for 0.3.0; its new argument list (--, --no-playlist, --ffmpeg-location, -f) is proven only by a unit test that captures the argv.
+- Caption cue shaping is greedy: a sentence that barely overflows leaves a one-word cue ("Test."); readable, not elegant.
 
 ## Not checked
-- Captions/render on long or multi-speaker footage; fetch against YouTube/extractor sites (prior proofs are short clips and a direct-media URL).
-- Code-scanning alerts (NOT_CONFIGURED; enabling needs a token scope this session lacks) and the social-preview image.
+- Long or multi-speaker footage for captions; HDR/10-bit or VFR phone footage through export; macOS/Linux install (CI covers Ubuntu tests, not Install.ps1).
+- Code-scanning alerts (NOT_CONFIGURED on the repo; needs admin:repo_hook).
 
 ## Next to raise the score
-- Prove captions + render on one real longer clip and inspect the output; that closes the robustness/output gaps that cap this assessment at usable-with-gaps.
+- Run `fetch` on one small CC0 URL and a real phone clip (rotation + VFR) through `export --captions`, and inspect the frames.

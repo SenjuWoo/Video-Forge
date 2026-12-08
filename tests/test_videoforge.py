@@ -181,6 +181,7 @@ class RealRun(unittest.TestCase):
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["normalization"], "none")
         self.assertTrue(payload["warnings"])
+        self.assertEqual(_sample_rate(self.dir / "silent_out.mp4"), 48000)
 
     def test_export_preset_override_and_tiktok(self) -> None:
         code, payload = _cli("export", str(self.clip), str(self.dir / "tt.mp4"), "--preset", "tiktok",
@@ -201,6 +202,21 @@ class RealRun(unittest.TestCase):
         self.assertEqual((payload["width"], payload["height"]), (640, 360))
         plain = _frame(self.clip, self.dir / "plain.png")
         self.assertLess(_ssim(plain, _frame(out, self.dir / "burned.png")), 0.995)  # pixels changed
+
+    def test_burned_captions_stay_in_sync_with_start(self) -> None:
+        if not media.has_filter(FFMPEG, "subtitles"):
+            self.skipTest("this FFmpeg build has no libass subtitles filter")
+        srt = self.dir / "sync.srt"
+        srt.write_text("1\n00:00:00,000 --> 00:00:00,900\nA\n\n"
+                       "2\n00:00:01,100 --> 00:00:02,000\nSECOND CAPTION, WIDE LINE\n", encoding="utf-8")
+        full, cut = self.dir / "sync_full.mp4", self.dir / "sync_cut.mp4"
+        media.reframe(FFMPEG, self.clip, full, "16:9", "crop", "640x360", captions=srt)
+        media.reframe(FFMPEG, self.clip, cut, "16:9", "crop", "640x360", start=1.0, captions=srt)
+        band = "crop=iw:ih*0.4:0:ih*0.6"  # the caption band
+        # output 0.5 s of the cut is source 1.5 s: cue 2 must be on screen in both
+        a = _frame(full, self.dir / "sync_a.png", at=1.5, vf=band)
+        b = _frame(cut, self.dir / "sync_b.png", at=0.5, vf=band)
+        self.assertGreater(_ssim(a, b), 0.97)
 
     def test_thumbnail_sized_and_timed(self) -> None:
         result = media.thumbnail(FFMPEG, self.clip, self.dir / "thumb.jpg", size="1280x720")

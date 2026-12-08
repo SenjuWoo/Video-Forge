@@ -518,7 +518,13 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
             work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="videoforge-burn-")))
             name = "captions" + captions.suffix.lower()
             shutil.copyfile(captions, work / name)
-            vf = f"{vf},{_subtitles_filter(name, style, font_size)}"
+            burn_in = _subtitles_filter(name, style, font_size)
+            offset = _seek_seconds(pre)
+            if offset:
+                # `-ss` before `-i` restarts the clock at 0; cue times are source times, so
+                # libass sees source timestamps and the output clock is restored after it
+                burn_in = f"setpts=PTS+{offset:.3f}/TB,{burn_in},setpts=PTS-STARTPTS"
+            vf = f"{vf},{burn_in}"
             cwd = str(work)
         tmp = stack.enter_context(_atomic(out_abs))
         cmd = [
@@ -540,6 +546,10 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
         cmd += [*X264, "-crf", str(crf), "-movflags", "+faststart", "-f", VIDEO_SUFFIXES[out_abs.suffix.lower()],
                 str(tmp)]
         return _run_proc(cmd, cwd=cwd).stderr
+
+
+def _seek_seconds(pre: list[str]) -> float:
+    return float(pre[pre.index("-ss") + 1]) if "-ss" in pre else 0.0
 
 
 def _caption_input(captions: Path | None) -> Path | None:
@@ -622,17 +632,19 @@ def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: fl
         else:
             loudnorm, lra = _loudnorm_two_pass(target, before)
             af = f"{loudnorm},aresample={AUDIO_RATE}"
+        if af is None:
+            af = f"aresample={AUDIO_RATE}"  # platform delivery is 48 kHz even when the level is left alone
     tw, th = spec["size"]
     vf = shape_filter(tw, th, fit, focus_xy, _needs_sar_fix(meta))
     stderr = _encode(ffmpeg, src, out_abs, meta, vf, af=af, trim=(pre, post), crf=crf, captions=captions,
                      style=style, font_size=font_size)
-    if af:
+    if lra is not None:
         second = _parse_loudnorm(stderr)
         normalization = (second or {}).get("normalization_type") or "unknown"
     result = info(ffmpeg, out_abs)
     if meta["audio"]:
         after = loudness(ffmpeg, out_abs, target, meta=result)["measured"]
-        if af and after.get("input_i") is not None and abs(after["input_i"] - target) > 1.0:
+        if lra is not None and after.get("input_i") is not None and abs(after["input_i"] - target) > 1.0:
             warnings.append(f"output loudness {after['input_i']:g} LUFS is more than 1 LU from the {target:g} target")
     result.update({
         "source": meta["path"],

@@ -19,7 +19,8 @@ everything below is a fix or an addition.
 - **Silent audio tracks**: `loudness` printed invalid JSON (`-Infinity`) and `export`
   failed with exit 6. Silence now reports null values and `silent: true`, and export
   leaves it unchanged with a warning. JSON output refuses NaN/Infinity outright.
-- **`export` wrote 96 kHz AAC** (loudnorm upsamples internally); audio is 48 kHz.
+- **`export` wrote 96 kHz AAC** (loudnorm upsamples internally); export audio is
+  48 kHz, silent tracks included.
 - **`fetch` option injection**: a URL starting with `-` reached yt-dlp as an option.
   Only http(s) URLs are accepted, passed after `--`.
 - **Usage errors and unexpected exceptions printed text/tracebacks** instead of the
@@ -46,7 +47,8 @@ everything below is a fix or an addition.
 
 - `reframe`/`export`: `--start`/`--end` trim, `--focus X[,Y]` crop position,
   `--fit blur` (blurred fill instead of bars), `--crf`, `--captions FILE` burn-in
-  in the same encode; aspect `4:5`.
+  in the same encode (cue times stay the source's when trimming with `--start`);
+  aspect `4:5`.
 - `export`: two-pass **linear** loudness normalisation from the measurement it
   already takes (reports `normalization`, `loudness_after_true_peak`,
   `lra_target`, `warnings`); presets `tiktok` and `instagram-feed` (1080×1350);
