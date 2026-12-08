@@ -5,11 +5,11 @@ Current truth only. Release history: `CHANGELOG.md` + git tags. Open work: `PLAN
 - **Goal:** editorial video finishing for coding agents — probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest — one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.0, published as tag `v0.3.0` on `448ae15` (2026-12-08). Previous: `v0.2.1`
-  (`500f41c`). Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.0` @ `448ae15`: CI 8/8 green (Windows+Ubuntu × Py 3.11–3.14),
-  release zip SHA256 `54707b7c…28c4`, downloaded back byte-identical, installed, doctor PASS.
-  Fallback `v0.2.1`.
+- **Version:** 0.3.1, tag `v0.3.1` on `78a2ce8` (2026-12-08). Previous: `v0.3.0` (`448ae15`).
+  Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Last known-good:** `v0.3.1` @ `78a2ce8`: CI 8/8 green (Windows+Ubuntu × Py 3.11–3.14),
+  release zip SHA256 `e7c3f007…8350`, downloaded back byte-identical, installed, doctor PASS.
+  Fallback `v0.3.0`.
 
 ## Map
 
@@ -61,13 +61,17 @@ not installed machine-wide; 0.10.25 was smoke-installed in a scratch folder only
 - Absolute SSIM bars between two encodes break across FFmpeg builds (Ubuntu 0.9693 vs local
   0.9713 against 0.97). Compare relatively: the frame must sit closer to the expected
   reference than to the wrong one.
+- FFmpeg input seek (`-ss` before `-i`) on MPEG-TS with sparse keyframes can decode no
+  video and still exit 0. `_encode` checks for a video stream and retries with output-side
+  seek (filters then see source time, so the caption setpts wrap is skipped).
 - Code scanning is NOT_CONFIGURED on the repo (enabling needs `admin:repo_hook`); its
   alert count is unknown, not zero.
 
 ## Handoff
 
-0.3.0 shipped: https://github.com/SenjuWoo/Video-Forge/releases/tag/v0.3.0. All rows in
-PLAN.md (VF-01…VF-24) carry evidence. NOT RUN in 0.3.0: a real network `fetch` (argv
+0.3.1 shipped: https://github.com/SenjuWoo/Video-Forge/releases/tag/v0.3.1 (fix for --start on
+sparse-keyframe MPEG-TS found by the post-0.3.0 re-verify). All rows in PLAN.md (VF-01…VF-25)
+carry evidence. NOT RUN: a real network `fetch` (argv
 unit-tested; last live proof 0.2.0); HyperFrames is not installed machine-wide (render
 proven with a scratch install of 0.10.25). Quarantined HyperFrames skills are in the
 session scratchpad `hf-skill-quarantine` (delete or restore at the owner's call).
