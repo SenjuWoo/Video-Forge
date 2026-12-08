@@ -210,13 +210,19 @@ class RealRun(unittest.TestCase):
         srt.write_text("1\n00:00:00,000 --> 00:00:00,900\nA\n\n"
                        "2\n00:00:01,100 --> 00:00:02,000\nSECOND CAPTION, WIDE LINE\n", encoding="utf-8")
         full, cut = self.dir / "sync_full.mp4", self.dir / "sync_cut.mp4"
+        plain = self.dir / "sync_plain.mp4"
         media.reframe(FFMPEG, self.clip, full, "16:9", "crop", "640x360", captions=srt)
         media.reframe(FFMPEG, self.clip, cut, "16:9", "crop", "640x360", start=1.0, captions=srt)
+        media.reframe(FFMPEG, self.clip, plain, "16:9", "crop", "640x360", start=1.0)
         band = "crop=iw:ih*0.4:0:ih*0.6"  # the caption band
         # output 0.5 s of the cut is source 1.5 s: cue 2 must be on screen in both
         a = _frame(full, self.dir / "sync_a.png", at=1.5, vf=band)
         b = _frame(cut, self.dir / "sync_b.png", at=0.5, vf=band)
-        self.assertGreater(_ssim(a, b), 0.97)
+        p = _frame(plain, self.dir / "sync_p.png", at=0.5, vf=band)
+        # relative oracle (encoder/libass noise differs per build): the cut's band must look
+        # like the captioned source band, not the uncaptioned one. Measured: fixed +0.063,
+        # cue times taken as output time (the old bug) -0.065.
+        self.assertGreater(_ssim(a, b) - _ssim(p, b), 0.03)
 
     def test_thumbnail_sized_and_timed(self) -> None:
         result = media.thumbnail(FFMPEG, self.clip, self.dir / "thumb.jpg", size="1280x720")
