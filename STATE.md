@@ -5,10 +5,11 @@ Current truth only. Release history: `CHANGELOG.md` + git tags. Open work: `PLAN
 - **Goal:** editorial video finishing for coding agents — probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest — one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.0 (audit + upgrade, 2026-12-08). Last published before it: `v0.2.1`
+- **Version:** 0.3.0, published as tag `v0.3.0` on `448ae15` (2026-12-08). Previous: `v0.2.1`
   (`500f41c`). Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** see the Handoff section for the 0.3.0 tag/CI evidence; fallback
-  `v0.2.1`.
+- **Last known-good:** `v0.3.0` @ `448ae15`: CI 8/8 green (Windows+Ubuntu × Py 3.11–3.14),
+  release zip SHA256 `54707b7c…28c4`, downloaded back byte-identical, installed, doctor PASS.
+  Fallback `v0.2.1`.
 
 ## Map
 
@@ -57,13 +58,19 @@ not installed machine-wide; 0.10.25 was smoke-installed in a scratch folder only
   processes kept 10 GB of VRAM; they had to be stopped by PID (field report filed).
 - Machine load swings timing numbers by 5–10× (a doctor run measured 2.0 s and 16.7 s in
   the same hour); compare before/after interleaved in one process, never across runs.
+- Absolute SSIM bars between two encodes break across FFmpeg builds (Ubuntu 0.9693 vs local
+  0.9713 against 0.97). Compare relatively: the frame must sit closer to the expected
+  reference than to the wrong one.
 - Code scanning is NOT_CONFIGURED on the repo (enabling needs `admin:repo_hook`); its
   alert count is unknown, not zero.
 
 ## Handoff
 
-0.3.0 audit + upgrade: PLAN.md rows VF-01…VF-24 carry the evidence; release steps
-(VF-24) are recorded there when done.
+0.3.0 shipped: https://github.com/SenjuWoo/Video-Forge/releases/tag/v0.3.0. All rows in
+PLAN.md (VF-01…VF-24) carry evidence. NOT RUN in 0.3.0: a real network `fetch` (argv
+unit-tested; last live proof 0.2.0); HyperFrames is not installed machine-wide (render
+proven with a scratch install of 0.10.25). Quarantined HyperFrames skills are in the
+session scratchpad `hf-skill-quarantine` (delete or restore at the owner's call).
 
 ## Next action
 

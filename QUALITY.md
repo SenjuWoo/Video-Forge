@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.3.0
-Commit: c2f5a37
+Commit: 448ae15
 Date: 2026-12-08
 Assessor: Claude Code Opus 5.5 (audit + upgrade session) plus an independent Sonnet verifier (first pass FAIL: 3 defects - installer rollback rename race, burned captions drifting under --start, silent export at 44.1 kHz - all fixed with a regression test each and re-run)
 Verdict: usable-with-gaps
@@ -18,7 +18,7 @@ Bar: a stranger-ready editorial finishing CLI for agents — correct framing on 
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | cmd: same-file output refused (source bytes unchanged), silent track valid JSON + export warning, audio-only and cover-art inputs, fetch option injection refused, usage/internal errors JSON, missing ffprobe/yt-dlp/ffmpeg via bogus *_EXE all exercised in the suite; not checked: real long multi-speaker footage, real-network fetch this release |
 | Code and data health (structure, no dead or copied leftovers) | 4 | cmd: ruff (E,F,W,B,UP,SIM) clean; dead hyperframes reason branch, duplicate version helper and unused providers.get removed; one geometry path (shape_filter) shared by reframe/export/thumbnail |
 | Install, docs and packaging (a stranger can use it) | 4 | run: Install.ps1 build, -Rollback swap twice, launcher fallback without .venv (old launcher reproduced ModuleNotFoundError); cmd: git archive with export-ignore lists 0 reference/ entries; README/AGENTS/CHANGELOG list every new flag |
-| Evidence (what was really run or seen, not assumed) | 3 | run: everything above was run this session; real fetch NOT RUN (download not re-authorized, argv unit-tested), CI on the 0.3.0 SHA and release-zip download-back pending until publish |
+| Evidence (what was really run or seen, not assumed) | 4 | run: everything above was run this session; cmd: CI 8/8 green on 448ae15 (Windows+Ubuntu x Py 3.11-3.14; the e302014 run exposed a too-tight absolute SSIM bar on Ubuntu, replaced by a relative oracle); cmd: v0.3.0 release zip downloaded back, sha256sum -c OK, byte-identical; run: Install.ps1 + doctor PASS 0.3.0; not checked: real network fetch (download not re-authorized, argv unit-tested) |
 
 Scores: 1 broken, 2 works in part, 3 works with clear gaps, 4 good with small
 gaps, 5 matches the bar. A 4 or 5 needs evidence from running, seeing or
