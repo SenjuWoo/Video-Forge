@@ -1,9 +1,12 @@
-"""Video-Forge: provider detection (pure) and, when FFmpeg is installed, real end-to-end runs
-on a generated test clip (testsrc2 + sine tone, no downloaded fixtures)."""
+"""Video-Forge tests: pure logic always; real FFmpeg runs on generated clips (lavfi sources,
+no downloaded fixtures) when FFmpeg is installed; the GPU Whisper and HyperFrames paths only
+when their env gates name real inputs."""
 
 import io
+import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from videoforge import __version__, captions, media, providers
 from videoforge.cli import main
 
-FFMPEG = providers.ffmpeg_provider()["path"]
+FFMPEG, FFPROBE, _ = providers.ffmpeg_tools()
+HAVE_FFMPEG = bool(FFMPEG and FFPROBE)
 
 
 def _cli(*argv: str) -> tuple[int, dict]:
@@ -28,57 +32,192 @@ def _cli(*argv: str) -> tuple[int, dict]:
     return code, json.loads(out.getvalue() or "{}")
 
 
-@unittest.skipUnless(FFMPEG, "ffmpeg not available")
+def _ff(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-y", *args], check=True,
+                          capture_output=True, text=True, timeout=300)
+
+
+def _ssim(a: Path, b: Path) -> float:
+    proc = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(a), "-i", str(b), "-lavfi", "ssim",
+                           "-f", "null", "-"], capture_output=True, text=True, timeout=300)
+    return float(re.search(r"All:([0-9.]+)", proc.stderr).group(1))
+
+
+def _frame(src: Path, out: Path, at: float = 0.5, vf: str | None = None) -> Path:
+    _ff("-ss", str(at), "-i", str(src), *(["-vf", vf] if vf else []), "-frames:v", "1", str(out))
+    return out
+
+
+def _sample_rate(path: Path) -> int:
+    out = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=60).stdout
+    return int(out.strip())
+
+
+@unittest.skipUnless(HAVE_FFMPEG, "ffmpeg/ffprobe not available")
 class RealRun(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.tmp = tempfile.TemporaryDirectory()
+        cls.tmp = tempfile.TemporaryDirectory(prefix="vf test ")  # a space, like real user paths
         cls.dir = Path(cls.tmp.name)
         cls.clip = cls.dir / "clip.mp4"
-        subprocess.run(
-            [
-                FFMPEG, "-v", "error", "-y",
-                "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=3",
-                "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
-                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(cls.clip),
-            ],
-            check=True, capture_output=True, text=True, timeout=300,
-        )
+        _ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=2",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(cls.clip))
+        cls.rotated = cls.dir / "rotated.mp4"  # stored 640x360, displayed 360x640 (phone footage)
+        _ff("-display_rotation", "90", "-i", str(cls.clip), "-c", "copy", str(cls.rotated))
+        cls.anamorphic = cls.dir / "anamorphic.mp4"  # stored 640x360, SAR 4:3 -> displayed ~853x360
+        _ff("-i", str(cls.clip), "-vf", "setsar=4/3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy",
+            str(cls.anamorphic))
+        cls.silent = cls.dir / "silent.mp4"
+        _ff("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=2",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(cls.silent))
+        cls.audio_only = cls.dir / "tone.m4a"
+        _ff("-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", str(cls.audio_only))
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls.tmp.cleanup()
 
+    # -- probe
     def test_info(self) -> None:
         meta = media.info(FFMPEG, self.clip)
         self.assertEqual((meta["width"], meta["height"]), (640, 360))
-        self.assertTrue(meta["audio"])
-        self.assertGreater(meta["duration"], 2.5)
+        self.assertEqual((meta["display_width"], meta["display_height"]), (640, 360))
+        self.assertTrue(meta["audio"] and meta["video"])
+        self.assertGreater(meta["duration"], 1.5)
+        self.assertEqual(meta["rotation"], 0)
 
+    def test_info_rotated_reports_display_size(self) -> None:
+        meta = media.info(FFMPEG, self.rotated)
+        self.assertEqual((meta["width"], meta["height"]), (640, 360))
+        self.assertEqual(meta["rotation"], 90)
+        self.assertEqual((meta["display_width"], meta["display_height"]), (360, 640))
+
+    def test_info_audio_only_and_loudness_work(self) -> None:
+        meta = media.info(FFMPEG, self.audio_only)
+        self.assertFalse(meta["video"])
+        self.assertIsNone(meta["width"])
+        self.assertIsInstance(media.loudness(FFMPEG, self.audio_only)["measured"]["input_i"], float)
+        code, payload = _cli("reframe", str(self.audio_only), str(self.dir / "x.mp4"))
+        self.assertEqual(code, 6)
+        self.assertIn("no video stream", payload["error"]["message"])
+
+    def test_info_ignores_attached_cover_art(self) -> None:
+        mp3 = self.dir / "cover.mp3"
+        cover = self.dir / "cover.png"
+        _ff("-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", str(cover))
+        _ff("-i", str(self.audio_only), "-i", str(cover), "-map", "0:a", "-map", "1:v", "-c:a", "libmp3lame",
+            "-c:v", "png", "-disposition:v", "attached_pic", str(mp3))
+        meta = media.info(FFMPEG, mp3)
+        self.assertFalse(meta["video"])
+        self.assertTrue(meta["audio"])
+
+    # -- loudness
     def test_loudness_measures(self) -> None:
         report = media.loudness(FFMPEG, self.clip, -14.0)
         for key in ("input_i", "input_tp", "input_lra", "output_i"):
             self.assertIsInstance(report["measured"][key], float, key)
-        self.assertEqual(report["target_lufs"], -14.0)
+        self.assertFalse(report["silent"])
 
+    def test_loudness_silence_is_valid_json(self) -> None:
+        code, payload = _cli("loudness", str(self.silent), "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(payload["silent"])
+        self.assertIsNone(payload["measured"]["input_i"])
+
+    # -- reframe
     def test_reframe_crop_to_vertical(self) -> None:
-        out = self.dir / "vertical.mp4"
-        result = media.reframe(FFMPEG, self.clip, out, "9:16", "crop")
+        result = media.reframe(FFMPEG, self.clip, self.dir / "vertical.mp4", "9:16", "crop")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
         self.assertEqual(result["pix_fmt"], "yuv420p")
 
     def test_reframe_pad_to_square(self) -> None:
-        out = self.dir / "square.mp4"
-        result = media.reframe(FFMPEG, self.clip, out, "1:1", "pad")
+        result = media.reframe(FFMPEG, self.clip, self.dir / "square.mp4", "1:1", "pad")
         self.assertEqual((result["width"], result["height"]), (1080, 1080))
 
-    def test_export_shorts_normalises_loudness(self) -> None:
+    def test_reframe_rotated_uses_the_displayed_frame(self) -> None:
+        out = self.dir / "rot916.mp4"
+        media.reframe(FFMPEG, self.rotated, out, "9:16", "crop")
+        # the displayed 360x640 frame is already 9:16, so the whole frame must survive
+        reference = _frame(self.rotated, self.dir / "rot_ref.png", vf="scale=1080:1920:flags=lanczos")
+        self.assertGreater(_ssim(reference, _frame(out, self.dir / "rot_got.png")), 0.9)
+
+    def test_reframe_anamorphic_keeps_display_aspect(self) -> None:
+        out = self.dir / "anam11.mp4"
+        media.reframe(FFMPEG, self.anamorphic, out, "1:1", "pad")
+        proc = subprocess.run([FFMPEG, "-hide_banner", "-nostdin", "-i", str(out), "-vf", "cropdetect=limit=24:round=2",
+                               "-frames:v", "10", "-f", "null", "-"], capture_output=True, text=True, timeout=120)
+        height = int(re.findall(r"crop=\d+:(\d+):", proc.stderr)[-1])
+        # 1080 / (853.3/360) = 456 px of picture; ignoring SAR would give 608
+        self.assertAlmostEqual(height, 456, delta=12)
+
+    def test_reframe_blur_trim_and_focus(self) -> None:
+        result = media.reframe(FFMPEG, self.clip, self.dir / "blur.mp4", "9:16", "blur", start=0.5, end=1.5,
+                               focus="0")
+        self.assertEqual((result["width"], result["height"]), (1080, 1920))
+        self.assertAlmostEqual(result["duration"], 1.0, delta=0.15)
+        self.assertEqual(result["trim"], {"start": 0.5, "end": 1.5})
+
+    def test_reframe_four_five(self) -> None:
+        code, payload = _cli("reframe", str(self.clip), str(self.dir / "feed.mp4"), "--aspect", "4:5")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual((payload["width"], payload["height"]), (1080, 1350))
+
+    # -- export
+    def test_export_shorts_two_pass_loudness(self) -> None:
         out = self.dir / "short.mp4"
         result = media.export_platform(FFMPEG, self.clip, out, "shorts")
         self.assertEqual((result["width"], result["height"]), (1080, 1920))
         self.assertIsNotNone(result["loudness_before_input_i"])
-        self.assertIsNotNone(result["loudness_after_input_i"])
-        self.assertAlmostEqual(result["loudness_after_input_i"], -14.0, delta=3.0)
+        self.assertAlmostEqual(result["loudness_after_input_i"], -14.0, delta=1.0)
+        self.assertIn(result["normalization"], ("linear", "dynamic"))
+        self.assertLessEqual(result["loudness_after_true_peak"], -1.0)
+        self.assertEqual(_sample_rate(out), 48000)
+
+    def test_export_silent_track_is_left_alone(self) -> None:
+        code, payload = _cli("export", str(self.silent), str(self.dir / "silent_out.mp4"), "--json")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["normalization"], "none")
+        self.assertTrue(payload["warnings"])
+
+    def test_export_preset_override_and_tiktok(self) -> None:
+        code, payload = _cli("export", str(self.clip), str(self.dir / "tt.mp4"), "--preset", "tiktok",
+                             "--lufs", "-16", "--crf", "23")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["target_lufs"], -16.0)
+        self.assertAlmostEqual(payload["loudness_after_input_i"], -16.0, delta=1.0)
+
+    # -- burn / thumbnail
+    def test_burn_captions_on_a_path_with_spaces(self) -> None:
+        if not media.has_filter(FFMPEG, "subtitles"):
+            self.skipTest("this FFmpeg build has no libass subtitles filter")
+        srt = self.dir / "my caps, v1.srt"
+        srt.write_text("1\n00:00:00,000 --> 00:00:01,900\nHello: captions, burned in\n", encoding="utf-8")
+        out = self.dir / "burned out.mp4"
+        code, payload = _cli("burn", str(self.clip), str(srt), str(out), "--style", "classic")
+        self.assertEqual(code, 0, payload)
+        self.assertEqual((payload["width"], payload["height"]), (640, 360))
+        plain = _frame(self.clip, self.dir / "plain.png")
+        self.assertLess(_ssim(plain, _frame(out, self.dir / "burned.png")), 0.995)  # pixels changed
+
+    def test_thumbnail_sized_and_timed(self) -> None:
+        result = media.thumbnail(FFMPEG, self.clip, self.dir / "thumb.jpg", size="1280x720")
+        self.assertEqual((result["width"], result["height"]), (1280, 720))
+        self.assertEqual(result["method"], "representative")
+        timed = media.thumbnail(FFMPEG, self.rotated, self.dir / "thumb.png", at=1.0)
+        self.assertEqual((timed["width"], timed["height"]), (360, 640))
+
+    # -- safety
+    def test_output_that_is_the_input_is_refused(self) -> None:
+        victim = self.dir / "victim.mp4"
+        shutil.copyfile(self.clip, victim)
+        size = victim.stat().st_size
+        code, payload = _cli("reframe", str(victim), os.path.abspath(victim))
+        self.assertEqual(code, 2)
+        self.assertEqual(payload["error"]["kind"], "usage")
+        self.assertEqual(victim.stat().st_size, size)
 
     def test_cli_info_and_missing_input(self) -> None:
         code, payload = _cli("info", str(self.clip), "--json")
@@ -88,15 +227,48 @@ class RealRun(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(payload["error"]["kind"], "input_missing")
 
+    def test_usage_errors_are_json(self) -> None:
+        for argv in (
+            ["reframe", str(self.clip), str(self.dir / "out.mkv")],
+            ["reframe", str(self.clip), str(self.dir / "o.mp4"), "--focus", "2"],
+            ["reframe", str(self.clip), str(self.dir / "o.mp4"), "--start", "1:99"],
+            ["reframe", str(self.clip), str(self.dir / "o.mp4"), "--start", "1.5", "--end", "1"],
+            ["export", str(self.clip), str(self.dir / "o.mp4"), "--lufs", "3"],
+            ["loudness", str(self.clip), "--target", "-90"],
+            ["thumbnail", str(self.clip), str(self.dir / "t.gif")],
+        ):
+            code, payload = _cli(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(payload["error"]["kind"], "usage", argv)
+
+    def test_missing_ffprobe_fails_doctor_and_commands(self) -> None:
+        with mock.patch.dict(os.environ, {"FFPROBE_EXE": str(self.dir / "no-ffprobe.exe")}):
+            code, payload = _cli("doctor")
+            self.assertEqual((code, payload["status"]), (5, "FAIL"))
+            code, payload = _cli("info", str(self.clip))
+            self.assertEqual(code, 4)
+            self.assertIn("FFPROBE_EXE", payload["error"]["message"])
+
+
+class AtomicOutputTest(unittest.TestCase):
+    def test_failed_run_keeps_the_previous_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.mp4"
+            out.write_bytes(b"previous good render")
+            with self.assertRaises(media.VideoError), media._atomic(out) as part:
+                part.write_bytes(b"half")
+                raise media.VideoError("encode died")
+            self.assertEqual(out.read_bytes(), b"previous good render")
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["out.mp4"])
+
 
 class ProvidersTest(unittest.TestCase):
     def test_registry_shape(self) -> None:
         items = providers.all_providers()
-        ids = {p["id"] for p in items}
-        self.assertEqual(ids, {"ffmpeg", "yt-dlp", "node", "whisper-runtime", "hyperframes"})
+        self.assertEqual([p["id"] for p in items], ["ffmpeg", "yt-dlp", "node", "whisper-runtime", "hyperframes"])
         for item in items:
-            self.assertIn("available", item)
-            self.assertIn("use", item)
+            for key in ("available", "use", "reason", "required", "path", "version"):
+                self.assertIn(key, item)
 
     def test_doctor_report(self) -> None:
         code, payload = _cli("doctor", "--json")
@@ -105,17 +277,118 @@ class ProvidersTest(unittest.TestCase):
         self.assertEqual(code, 0 if ffmpeg_ok else 5)
         self.assertEqual(payload["status"], "PASS" if ffmpeg_ok else "FAIL")
 
+    def test_set_but_wrong_ffmpeg_is_a_decision(self) -> None:
+        with mock.patch.dict(os.environ, {"FFMPEG_EXE": "Z:/definitely/not/ffmpeg.exe"}):
+            code, payload = _cli("doctor")
+        self.assertEqual((code, payload["status"]), (5, "FAIL"))
+        self.assertIn("FFMPEG_EXE is set", payload["checks"][0]["reason"])
+
     def test_fetch_without_yt_dlp_is_provider_error(self) -> None:
-        provider = providers.yt_dlp_provider()
-        if provider["available"]:
-            self.skipTest("yt-dlp is installed here; the missing-provider path cannot be exercised")
-        code, payload = _cli("fetch", "https://example.invalid/x", "out", "--json")
+        with mock.patch.dict(os.environ, {"YTDLP_EXE": "Z:/definitely/not/yt-dlp.exe"}):
+            code, payload = _cli("fetch", "https://example.invalid/x", "out", "--json")
         self.assertEqual(code, 4)
         self.assertEqual(payload["error"]["kind"], "provider_unavailable")
+        self.assertIn("winget install yt-dlp", payload["error"]["hint"])
+
+    def test_fetch_rejects_option_like_urls(self) -> None:
+        with mock.patch.dict(os.environ, {"YTDLP_EXE": sys.executable}):
+            for url in ("--exec=calc", "-o", "file:///etc/passwd", "ytsearch:cats"):
+                code, payload = _cli("fetch", "--", url, "out")
+                self.assertEqual(code, 2, url)
+                self.assertEqual(payload["error"]["kind"], "usage")
+
+    def test_fetch_argv_is_safe(self) -> None:
+        seen = {}
+
+        def fake_run(cmd, timeout=0, cwd=None):
+            seen["cmd"] = cmd
+            return ""
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(media, "_run", fake_run):
+            result = media.fetch("yt-dlp", "https://example.com/watch?v=1", Path(tmp), max_height=720,
+                                 ffmpeg="ffmpeg-bin")
+        cmd = seen["cmd"]
+        self.assertEqual(cmd[-2:], ["--", "https://example.com/watch?v=1"])
+        self.assertIn("--no-playlist", cmd)
+        self.assertEqual(cmd[cmd.index("--ffmpeg-location") + 1], "ffmpeg-bin")
+        self.assertIn("bv*[height<=720]+ba/b[height<=720]", cmd)
+        self.assertEqual(result["files"], [])
+
+
+class CliContractTest(unittest.TestCase):
+    def test_no_command_and_bad_args_are_json(self) -> None:
+        self.assertEqual(_cli()[0], 2)
+        code, payload = _cli("reframe")
+        self.assertEqual(code, 2)
+        self.assertIn("required", payload["error"]["message"])
+        code, payload = _cli("export", "a.mp4", "b.mp4", "--preset", "myspace")
+        self.assertEqual((code, payload["error"]["kind"]), (2, "usage"))
+
+    def test_unexpected_exception_is_json_exit_6(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "a.mp4"
+            src.write_bytes(b"x")
+            with mock.patch.object(media, "info", side_effect=KeyError("width")), \
+                    mock.patch.object(providers, "ffmpeg_tools", return_value=("ffmpeg", "ffprobe", "")):
+                code, payload = _cli("info", str(src))
+        self.assertEqual(code, 6)
+        self.assertEqual(payload["error"]["kind"], "internal_error")
+
+
+class PureMathTest(unittest.TestCase):
+    def test_even_sizes(self) -> None:
+        self.assertEqual(media._even(719), 718)
+        self.assertEqual(media._even(720), 720)
+
+    def test_parse_size_rejects_odd(self) -> None:
+        with self.assertRaises(media.UsageError):
+            media._parse_size("1081x1920")
+
+    def test_ratio_and_number_guards(self) -> None:
+        self.assertIsNone(media._ratio("0/0"))
+        self.assertIsNone(media._ratio("N/A"))
+        self.assertEqual(float(media._ratio("30000/1001")), 30000 / 1001)
+        self.assertEqual(media._ratio("4:3"), media.Fraction(4, 3))
+        self.assertIsNone(media._number("-inf"))
+        self.assertIsNone(media._number("nan"))
+
+    def test_parse_time_and_focus(self) -> None:
+        self.assertEqual(media.parse_time("12.5"), 12.5)
+        self.assertEqual(media.parse_time("1:05"), 65.0)
+        self.assertEqual(media.parse_time("0:01:05.250"), 65.25)
+        self.assertIsNone(media.parse_time(None))
+        for bad in ("x", "1:60", "-3", "1:2:3:4"):
+            with self.assertRaises(media.UsageError, msg=bad):
+                media.parse_time(bad)
+        self.assertEqual(media.parse_focus(None), (0.5, 0.5))
+        self.assertEqual(media.parse_focus("0.2"), (0.2, 0.5))
+        self.assertEqual(media.parse_focus("1,0"), (1.0, 0.0))
+
+    def test_shape_filter_uses_decoded_frame(self) -> None:
+        crop = media.shape_filter(1080, 1920, "crop", (0.25, 0.5))
+        self.assertIn("min(iw,trunc(ih*1080/1920/2)*2)", crop)
+        self.assertIn("(iw-ow)*0.25", crop)
+        self.assertTrue(media.shape_filter(1080, 1080, "pad", sar_fix=True).startswith("scale=trunc(iw*sar/2)*2"))
+        self.assertIn("overlay", media.shape_filter(1080, 1920, "blur"))
+        with self.assertRaises(media.UsageError):
+            media.shape_filter(2, 2, "stretch")
+
+    def test_two_pass_loudnorm_args(self) -> None:
+        m = {"input_i": -21.5, "input_tp": -9.0, "input_lra": 14.2, "input_thresh": -32.0, "target_offset": 0.3}
+        af, lra = media._loudnorm_two_pass(-14.0, m)
+        self.assertIn("linear=true", af)
+        self.assertIn("measured_I=-21.50", af)
+        self.assertEqual(lra, 16)  # raised above the measured range so the gain stays linear
+
+    def test_subtitles_filter_quotes_style(self) -> None:
+        f = media._subtitles_filter("captions.srt", "shorts", 15)
+        self.assertTrue(f.startswith("subtitles=filename=captions.srt:force_style='"))
+        self.assertIn("FontSize=15", f)
+        self.assertEqual(media._subtitles_filter("captions.ass", None, None), "subtitles=filename=captions.ass")
 
 
 class CaptionsPureTest(unittest.TestCase):
-    """Caption formatting and provider gates: no GPU runtime, no FFmpeg needed."""
+    """Caption formatting, cue shaping and provider gates: no GPU runtime, no FFmpeg needed."""
 
     SEGMENTS = [
         {"start": 0.0, "end": 1.5, "text": "Hello there."},
@@ -138,6 +411,54 @@ class CaptionsPureTest(unittest.TestCase):
         )
         self.assertEqual(captions.render_vtt([]), "WEBVTT\n\n")
 
+    def test_render_keeps_cues_intact(self) -> None:
+        srt = captions.render_srt([{"start": 0, "end": 1, "text": "a\n\nb --> c"}])
+        self.assertEqual(srt, "1\n00:00:00,000 --> 00:00:01,000\na\nb -> c\n")
+
+    def test_wrap_balances_two_lines(self) -> None:
+        self.assertEqual(captions.wrap("one two three four five six", 20, 2), ["one two three", "four five six"])
+        self.assertIsNone(captions.wrap("one two three four five six seven eight nine", 10, 2))
+        self.assertEqual(captions.wrap("supercalifragilistic", 5, 1), ["supercalifragilistic"])
+
+    def test_shape_splits_long_segments(self) -> None:
+        text = ("A phone records tall video, but the file often says it is wide, "
+                "and the player turns it around before anyone sees it.")
+        cues = captions.shape_cues([{"start": 10.0, "end": 18.0, "text": text}], max_chars=42, lines=2)
+        self.assertGreater(len(cues), 1)
+        for cue in cues:
+            lines = cue["text"].split("\n")
+            self.assertLessEqual(len(lines), 2)
+            self.assertTrue(all(len(line) <= 42 for line in lines), cue)
+        self.assertEqual(cues[0]["start"], 10.0)
+        self.assertEqual(cues[-1]["end"], 18.0)
+        self.assertTrue(cues[0]["text"].replace("\n", " ").endswith(","))  # split at a comma, not mid-phrase
+        self.assertEqual(" ".join(c["text"].replace("\n", " ") for c in cues), text)
+        for a, b in itertools.pairwise(cues):
+            self.assertLessEqual(a["end"], b["start"])
+
+    def test_shape_word_timings(self) -> None:
+        tokens = ["This", "is", "a", "short", "caption", "test.", "Next", "sentence", "here"]
+        words = [{"start": i * 0.4, "end": i * 0.4 + 0.35, "text": w} for i, w in enumerate(tokens)]
+        cues = captions.shape_cues(words, max_chars=16, lines=1, words=True)
+        self.assertEqual([c["text"] for c in cues], ["This is a short", "caption test.", "Next sentence", "here"])
+        self.assertEqual(cues[1]["end"], 2.35)
+
+    def test_shape_disabled_and_min_duration(self) -> None:
+        raw = [{"start": 0.0, "end": 0.1, "text": " hi "}, {"start": 5.0, "end": 6.0, "text": "there"}]
+        self.assertEqual(captions.shape_cues(raw, max_chars=0)[0]["text"], "hi")
+        cues = captions.shape_cues(raw)
+        self.assertAlmostEqual(cues[0]["end"], captions.MIN_CUE)
+
+    def test_gpu_lock_contention_times_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            holder = captions._gpu_lock(home, wait=0)
+            with holder, self.assertRaises(media.VideoError) as ctx, captions._gpu_lock(home, wait=0):
+                pass
+            self.assertIn("GPU busy", str(ctx.exception))
+            with captions._gpu_lock(home, wait=0):  # released after the block
+                pass
+
     def test_captions_missing_input_is_exit_3(self) -> None:
         code, payload = _cli("captions", "nope-missing.mp4", "out.srt", "--json")
         self.assertEqual(code, 3)
@@ -156,7 +477,8 @@ class CaptionsPureTest(unittest.TestCase):
 
 
 @unittest.skipUnless(providers.whisper_runtime_provider()["available"], "AssetForge speech runtime not installed here")
-@unittest.skipUnless(os.environ.get("VIDEO_FORGE_SPEECH_WAV"), "set VIDEO_FORGE_SPEECH_WAV to a spoken clip to run the real Whisper path")
+@unittest.skipUnless(os.environ.get("VIDEO_FORGE_SPEECH_WAV"),
+                     "set VIDEO_FORGE_SPEECH_WAV to a spoken clip to run the real Whisper path")
 class CaptionsRealTest(unittest.TestCase):
     def test_captions_real_speech(self) -> None:
         src = os.environ["VIDEO_FORGE_SPEECH_WAV"]
@@ -167,7 +489,9 @@ class CaptionsRealTest(unittest.TestCase):
             self.assertGreaterEqual(payload["captions"], 1)
             self.assertTrue(out.is_file() and out.stat().st_size > 0)
             self.assertTrue(payload["segments"][0]["text"].strip())
-            self.assertGreaterEqual(payload["segments"][0]["end"], payload["segments"][0]["start"])
+            for seg in payload["segments"]:
+                self.assertGreater(seg["end"], seg["start"])
+            self.assertAlmostEqual(payload["segments"][-1]["end"], payload["audio_seconds"], delta=2.0)
 
 
 class HyperframesPureTest(unittest.TestCase):
@@ -182,16 +506,17 @@ class HyperframesPureTest(unittest.TestCase):
             providers.hyperframes_argv("somewhere/hyperframes.cmd", ["--version"])
 
     def test_argv_shim_uses_node_entry_in_npm_layout(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not available to resolve the shim entry")
         with tempfile.TemporaryDirectory() as tmp:
             entry = Path(tmp) / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs"
             entry.parent.mkdir(parents=True)
             entry.write_text("// entry", encoding="utf-8")
             shim = Path(tmp) / "hyperframes.cmd"  # global layout: <prefix>/hyperframes.cmd
             shim.write_text("@echo off", encoding="utf-8")
-            node = shutil.which("node")
-            if not node:
-                self.skipTest("node not available to resolve the shim entry")
-            argv = providers.hyperframes_argv(str(shim), ["--version"])
+            with mock.patch.dict(os.environ, {"NODE_EXE": node}):
+                argv = providers.hyperframes_argv(str(shim), ["--version"])
             self.assertEqual(argv[0], node)
             self.assertEqual(Path(argv[1]), entry)
             self.assertEqual(argv[2], "--version")
@@ -201,9 +526,15 @@ class HyperframesPureTest(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(payload["error"]["kind"], "input_missing")
 
+    def test_render_wrong_suffix_is_usage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            code, payload = _cli("render", tmp, str(Path(tmp) / "out.webm"))
+        self.assertEqual((code, payload["error"]["kind"]), (2, "usage"))
+
 
 @unittest.skipUnless(providers.hyperframes_provider()["available"], "hyperframes not installed here")
-@unittest.skipUnless(os.environ.get("VIDEO_FORGE_HYPER_PROJECT"), "set VIDEO_FORGE_HYPER_PROJECT to a HyperFrames project folder to run the real render")
+@unittest.skipUnless(os.environ.get("VIDEO_FORGE_HYPER_PROJECT"),
+                     "set VIDEO_FORGE_HYPER_PROJECT to a HyperFrames project folder to run the real render")
 class HyperframesRealTest(unittest.TestCase):
     def test_render_real_project(self) -> None:
         project = os.environ["VIDEO_FORGE_HYPER_PROJECT"]
@@ -213,23 +544,6 @@ class HyperframesRealTest(unittest.TestCase):
             self.assertEqual(code, 0, payload)
             self.assertTrue(out.is_file() and out.stat().st_size > 0)
             self.assertEqual(payload["bytes"], out.stat().st_size)
-
-
-@unittest.skipUnless(FFMPEG, "ffmpeg not available")
-class PureMathTest(unittest.TestCase):
-    def test_even_sizes(self) -> None:
-        self.assertEqual(media._even(719), 718)
-        self.assertEqual(media._even(720), 720)
-
-    def test_parse_size_rejects_odd(self) -> None:
-        with self.assertRaises(media.VideoError):
-            media._parse_size("1081x1920")
-
-    def test_cli_parser_has_every_command(self) -> None:
-        # exercise the two no-input commands through the parser
-        for argv in (["doctor"], ["providers"]):
-            code, _ = _cli(*argv, "--json")
-            self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":

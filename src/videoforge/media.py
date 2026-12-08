@@ -1,9 +1,19 @@
-"""Editorial finishing through FFmpeg: probe, loudness, reframe and platform exports.
+"""Editorial finishing through FFmpeg: probe, loudness, reframe, platform exports,
+burned-in captions, thumbnails, and yt-dlp ingest.
 
-Every function takes the ffmpeg path (the `ffmpeg` provider) and returns a
-JSON-able dict. Outputs are H.264 yuv420p mp4 with +faststart unless noted:
-that plays in browsers and on every platform player. 4:2:0 needs even
-dimensions, so every size here is even.
+Every public function returns a JSON-able dict. Video outputs are H.264 yuv420p
+MP4 (or MOV) with +faststart: that plays in browsers and on every platform
+player. 4:2:0 needs even dimensions, so every size here is even.
+
+Geometry is computed inside the FFmpeg filtergraph from the decoded frame
+(`iw`/`ih` after FFmpeg's autorotation, square pixels after SAR
+normalisation), never from ffprobe's stored dimensions: a phone clip stored
+1920x1080 with a 90-degree display matrix decodes as 1080x1920, and an
+anamorphic clip's stored width is not its displayed width.
+
+Outputs are written to a temporary sibling and moved into place only when the
+run succeeded, so a failed encode never leaves a half-written or clobbered file,
+and an output path that resolves to the input is refused before FFmpeg runs.
 
 This module deliberately does not do asset-video (seamless loops, exact-length
 retimes, timecode strips, frames for atlases) — that stays in AssetForge's
@@ -12,22 +22,69 @@ retimes, timecode strips, frames for atlases) — that stays in AssetForge's
 
 from __future__ import annotations
 
+import contextlib
 import json
+import math
 import os
 import re
+import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 
 from . import providers
 
-ENCODE = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
-ASPECT_SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080)}
+X264 = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "medium"]
+DEFAULT_CRF = 18
+AUDIO_RATE = 48000
+AUDIO_BITRATE = "160k"
+TRUE_PEAK = -1.5
+LRA_TARGET = 11.0
+SILENCE_LUFS = -70.0  # loudnorm's absolute gate; at or below it there is nothing to normalise
+LUFS_RANGE = (-70.0, -5.0)  # loudnorm's accepted integrated-loudness targets
+
+VIDEO_SUFFIXES = {".mp4": "mp4", ".m4v": "mp4", ".mov": "mov"}
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
+CAPTION_SUFFIXES = (".srt", ".vtt", ".ass", ".ssa")
+
+ASPECT_SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+FITS = ("crop", "pad", "blur")
 PLATFORM_PRESETS = {
     "shorts": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
     "reels": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
+    "tiktok": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
     "youtube": {"size": (1920, 1080), "fit": "crop", "target_lufs": -14.0},
+    "instagram-feed": {"size": (1080, 1350), "fit": "crop", "target_lufs": -14.0},
 }
+
+# libass styles for burned-in captions. SRT/VTT are laid out on libass's
+# default 384x288 script canvas, so sizes and margins are in those units:
+# FontSize 13 is ~87 px tall on a 1920-high frame, ~49 px on 1080.
+CAPTION_STYLES = {
+    "shorts": {
+        "FontName": "Arial", "FontSize": "13", "Bold": "1", "PrimaryColour": "&H00FFFFFF",
+        "OutlineColour": "&H00000000", "BorderStyle": "1", "Outline": "2.4", "Shadow": "0",
+        "Alignment": "2", "MarginV": "58", "MarginL": "20", "MarginR": "20",
+    },
+    "classic": {
+        "FontName": "Arial", "FontSize": "11", "Bold": "0", "PrimaryColour": "&H00FFFFFF",
+        "OutlineColour": "&H00000000", "BorderStyle": "1", "Outline": "1.6", "Shadow": "0.6",
+        "Alignment": "2", "MarginV": "18", "MarginL": "16", "MarginR": "16",
+    },
+    "boxed": {
+        "FontName": "Arial", "FontSize": "11", "Bold": "1", "PrimaryColour": "&H00FFFFFF",
+        "BackColour": "&H99000000", "OutlineColour": "&H99000000", "BorderStyle": "3", "Outline": "1.2",
+        "Shadow": "0", "Alignment": "2", "MarginV": "24", "MarginL": "16", "MarginR": "16",
+    },
+}
+
+_PROBE_ENTRIES = (
+    "stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,r_frame_rate,"
+    "avg_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:"
+    "stream_side_data=rotation:stream_tags=rotate:format=duration,size,bit_rate,format_name"
+)
 
 
 class VideoError(RuntimeError):
@@ -35,6 +92,10 @@ class VideoError(RuntimeError):
 
     code = 6
     kind = "run_failed"
+
+    def __init__(self, message: str, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.hint = hint
 
 
 class ProviderUnavailable(VideoError):
@@ -47,24 +108,67 @@ class InputMissing(VideoError):
     kind = "input_missing"
 
 
-def _run(cmd: list[str], timeout: float = 3600) -> str:
+class UsageError(VideoError):
+    code = 2
+    kind = "usage"
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def _tail(text: str, lines: int = 12, chars: int = 1500) -> str:
+    """The last lines of a tool's stderr: the error is at the end, the banner is noise."""
+    kept = "\n".join(line for line in (text or "").strip().splitlines()[-lines:])
+    return kept[-chars:]
+
+
+def _run_proc(cmd: list[str], timeout: float = 3600, cwd: str | None = None) -> subprocess.CompletedProcess:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, cwd=cwd, stdin=subprocess.DEVNULL,
+        )
     except subprocess.TimeoutExpired:
         raise VideoError(f"{Path(cmd[0]).name} did not finish within {timeout:g} s") from None
     except OSError as exc:
         raise VideoError(f"cannot run {cmd[0]}: {exc}") from None
     if proc.returncode != 0:
-        tail = (proc.stderr or "").strip()[-400:] or f"exit code {proc.returncode}, no message"
+        tail = _tail(proc.stderr) or f"exit code {proc.returncode}, no message"
         raise VideoError(f"{Path(cmd[0]).name} failed: {tail}")
-    return proc.stdout
+    return proc
+
+
+def _run(cmd: list[str], timeout: float = 3600, cwd: str | None = None) -> str:
+    return _run_proc(cmd, timeout, cwd).stdout
 
 
 def _number(value) -> float | None:
+    """A finite float or None: JSON has no Infinity/NaN, and loudnorm prints -inf for silence."""
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    return number if math.isfinite(number) else None
+
+
+def _int(value) -> int | None:
+    text = str(value if value is not None else "")
+    return int(text) if text.isdigit() else None
+
+
+def _ratio(value) -> Fraction | None:
+    """'30000/1001' or '4:3' as a positive Fraction; '0/0', 'N/A' and garbage are None."""
+    num, sep, den = str(value or "").replace(":", "/").partition("/")
+    try:
+        ratio = Fraction(int(num), int(den) if sep else 1)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return ratio if ratio > 0 else None
+
+
+def _arg(path: Path) -> str:
+    """Absolute path for an argv slot: a relative name starting with '-' would read as an option."""
+    return os.path.abspath(path)
 
 
 def _require_input(src: Path) -> None:
@@ -72,160 +176,576 @@ def _require_input(src: Path) -> None:
         raise InputMissing(f"input not found: {src}")
 
 
-def info(ffmpeg: str, src: Path) -> dict:
-    """Size, frame rate, duration, codec, pixel format and audio presence for one clip."""
-    _require_input(src)
-    ffprobe = providers.ffprobe_path(ffmpeg)
-    if not ffprobe:
-        raise ProviderUnavailable("ffprobe not found next to ffmpeg or on PATH")
-    args = [
-        ffprobe, "-v", "error",
-        "-show_entries",
-        "stream=codec_type,codec_name,pix_fmt,width,height,r_frame_rate:format=duration,size",
-        "-of", "json", str(src),
-    ]
-    data = json.loads(_run(args, timeout=600) or "{}")
-    streams = data.get("streams") or []
-    v = next((s for s in streams if s.get("codec_type") == "video"), None)
-    if not v:
-        raise VideoError(f"no video stream in {src}")
-    fps = Fraction(v.get("r_frame_rate") or "0/1")
-    fmt = data.get("format") or {}
-    return {
-        "path": str(src),
-        "width": int(v["width"]),
-        "height": int(v["height"]),
-        "fps": round(float(fps), 6) if fps else None,
-        "duration": _number(fmt.get("duration")),
-        "codec": v.get("codec_name"),
-        "pix_fmt": v.get("pix_fmt"),
-        "audio": any(s.get("codec_type") == "audio" for s in streams),
-        "bytes": int(fmt.get("size") or 0) if str(fmt.get("size") or "").isdigit() else None,
-    }
+def _same_file(a: Path, b: Path) -> bool:
+    with contextlib.suppress(OSError):
+        if a.exists() and b.exists():
+            return os.path.samefile(a, b)
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
-_LOUDNORM_BLOCK = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}", re.S)
+def _output(src: Path, out: Path, suffixes, what: str) -> Path:
+    """Validate an output path and return it absolute (parent created)."""
+    if out.suffix.lower() not in suffixes:
+        raise UsageError(f"{what} must end in {', '.join(suffixes)}, not {out.name!r}")
+    if _same_file(src, out):
+        raise UsageError(f"output {out} is the input file; choose another path (the source would be destroyed)")
+    out_abs = Path(os.path.abspath(out))
+    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    return out_abs
 
 
-def loudness(ffmpeg: str, src: Path, target: float = -14.0) -> dict:
-    """Integrated/loudness-range/true-peak measurement via ffmpeg's loudnorm analysis pass.
-
-    Returns the measured input values and ffmpeg's predicted output values for
-    the target. Raises VideoError on a clip with no audio stream.
-    """
-    meta = info(ffmpeg, src)
-    if not meta["audio"]:
-        raise VideoError(f"{src}: no audio stream to measure")
-    cmd = [
-        ffmpeg, "-v", "info", "-i", str(src), "-vn",
-        "-af", f"loudnorm=I={target:g}:TP=-1.5:LRA=11:print_format=json",
-        "-f", "null", "-",
-    ]
+@contextlib.contextmanager
+def _atomic(out_abs: Path) -> Iterator[Path]:
+    """Yield a temporary sibling (same suffix) that replaces out_abs only if the block succeeds."""
+    tmp = out_abs.with_name(f".{out_abs.stem}.vf{os.getpid()}.tmp{out_abs.suffix}")
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise VideoError(f"ffmpeg loudness analysis failed: {exc}") from None
-    match = _LOUDNORM_BLOCK.search(proc.stderr or "")
-    if not match:
-        tail = (proc.stderr or "").strip()[-400:]
-        raise VideoError(f"ffmpeg loudness analysis produced no measurement: {tail}" if tail else "ffmpeg loudness analysis produced no measurement")
-    raw = json.loads(match.group(0))
-    measured = {k: _number(v) for k, v in raw.items() if k != "normalization_type"}
-    measured["normalization_type"] = raw.get("normalization_type")
-    return {"path": str(src), "target_lufs": target, "measured": measured}
+        yield tmp
+        if not tmp.is_file() or tmp.stat().st_size == 0:
+            raise VideoError(f"the run produced no output at {out_abs}")
+        os.replace(tmp, out_abs)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.vf{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def parse_time(text: str | float | None) -> float | None:
+    """Seconds from '12.5', '1:05' or '0:01:05.250'; None stays None."""
+    if text is None:
+        return None
+    parts = str(text).strip().split(":")
+    try:
+        nums = [float(p) for p in parts]
+    except ValueError:
+        raise UsageError(f"time must be seconds or [hh:]mm:ss[.ms], not {text!r}") from None
+    if len(nums) > 3 or any(n < 0 or not math.isfinite(n) for n in nums) or any(n >= 60 for n in nums[1:]):
+        raise UsageError(f"time must be seconds or [hh:]mm:ss[.ms], not {text!r}")
+    seconds = 0.0
+    for n in nums:
+        seconds = seconds * 60 + n
+    return seconds
+
+
+def parse_focus(text: str | None) -> tuple[float, float]:
+    """Crop position 'X' or 'X,Y' in 0..1 (0 = left/top, 0.5 = centre, 1 = right/bottom)."""
+    if not text:
+        return 0.5, 0.5
+    try:
+        values = [float(v) for v in str(text).split(",")]
+    except ValueError:
+        values = []
+    if not 1 <= len(values) <= 2 or any(not 0.0 <= v <= 1.0 for v in values):
+        raise UsageError(f"focus must be X or X,Y with values from 0 to 1, not {text!r}")
+    return values[0], values[1] if len(values) == 2 else 0.5
+
+
+def _parse_size(size: str) -> tuple[int, int]:
+    parts = size.lower().split("x")
+    if len(parts) != 2:
+        raise UsageError(f"size must look like WxH, not {size!r}")
+    try:
+        w, h = int(parts[0]), int(parts[1])
+    except ValueError:
+        raise UsageError(f"size must look like WxH, not {size!r}") from None
+    if w <= 0 or h <= 0 or w % 2 or h % 2:
+        raise UsageError(f"size {size!r} must be positive even dimensions (yuv420p)")
+    return w, h
+
+
+def _check_lufs(target: float) -> None:
+    lo, hi = LUFS_RANGE
+    if not lo <= target <= hi:
+        raise UsageError(f"loudness target must be between {lo:g} and {hi:g} LUFS, not {target:g}")
 
 
 def _even(value: float) -> int:
     return max(2, int(round(value)) // 2 * 2)
 
 
-def _reframe_filter(w: int, h: int, tw: int, th: int, fit: str) -> str:
-    if fit == "crop":
-        if w / h > tw / th:
-            cw, ch = _even(h * tw / th), h
-        else:
-            cw, ch = w, _even(w * th / tw)
-        x, y = (w - cw) // 2, (h - ch) // 2
-        return f"crop={cw}:{ch}:{x}:{y},scale={tw}:{th}:flags=lanczos,setsar=1"
-    if fit == "pad":
-        if w / h > tw / th:
-            sw, sh = tw, _even(tw * h / w)
-        else:
-            sw, sh = _even(th * w / h), th
-        return f"scale={sw}:{sh}:flags=lanczos,pad={tw}:{th}:{(tw - sw) // 2}:{(th - sh) // 2}:black,setsar=1"
-    raise VideoError(f"fit must be crop or pad, not {fit!r}")
+_FILTERS: dict[str, set[str]] = {}
 
 
-def _parse_size(size: str) -> tuple[int, int]:
-    parts = size.lower().split("x")
-    if len(parts) != 2:
-        raise VideoError(f"size must look like WxH, not {size!r}")
+def has_filter(ffmpeg: str, name: str) -> bool:
+    """Whether this FFmpeg build has a filter (cached per binary; one `-filters` run)."""
+    if ffmpeg not in _FILTERS:
+        try:
+            listing = _run([ffmpeg, "-hide_banner", "-nostdin", "-filters"], timeout=60)
+        except VideoError:
+            listing = ""
+        _FILTERS[ffmpeg] = {parts[1] for parts in (line.split() for line in listing.splitlines()) if len(parts) > 2}
+    return name in _FILTERS[ffmpeg]
+
+
+# ---------------------------------------------------------------- probe
+
+
+def info(ffmpeg: str, src: Path) -> dict:
+    """Size, frame rate, duration, codecs, pixel format, rotation, SAR and audio facts for one clip.
+
+    `width`/`height` are the stored stream dimensions; `display_width`/
+    `display_height` are what a player shows (SAR applied, rotation applied).
+    An audio-only file reports `video: false` with null picture fields.
+    """
+    _require_input(src)
+    ffprobe = providers.ffprobe_path(ffmpeg)
+    if not ffprobe:
+        raise ProviderUnavailable("ffprobe not found next to ffmpeg or on PATH (or set FFPROBE_EXE)",
+                                  hint=providers.FFMPEG_HINT)
+    out = _run([ffprobe, "-v", "error", "-show_entries", _PROBE_ENTRIES, "-of", "json", _arg(src)], timeout=600)
     try:
-        w, h = int(parts[0]), int(parts[1])
+        data = json.loads(out or "{}")
     except ValueError:
-        raise VideoError(f"size must look like WxH, not {size!r}") from None
-    if w <= 0 or h <= 0 or w % 2 or h % 2:
-        raise VideoError(f"size {size!r} must be positive even dimensions (yuv420p)")
-    return w, h
-
-
-def _encode(ffmpeg: str, src: Path, out: Path, vf: str, af: str | None, has_audio: bool, crf: int = 18) -> dict:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [ffmpeg, "-v", "error", "-y", "-i", str(src), "-vf", vf]
-    if af and has_audio:
-        cmd += ["-af", af]
-    cmd += ENCODE + ["-crf", str(crf), "-preset", "medium"]
-    cmd += ["-c:a", "aac", "-b:a", "160k"] if has_audio else ["-an"]
-    cmd += [str(out)]
-    _run(cmd)
-    result = info(ffmpeg, out)
+        raise VideoError(f"ffprobe printed no readable JSON for {src}") from None
+    streams = data.get("streams") or []
+    v = next((s for s in streams if s.get("codec_type") == "video"
+              and not (s.get("disposition") or {}).get("attached_pic")), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    if v is None and a is None:
+        raise VideoError(f"no video or audio stream in {src}")
+    fmt = data.get("format") or {}
+    result: dict = {
+        "path": str(src),
+        "width": None, "height": None, "fps": None,
+        "duration": _number(fmt.get("duration")),
+        "codec": None, "pix_fmt": None,
+        "audio": a is not None,
+        "bytes": _int(fmt.get("size")),
+        "video": v is not None,
+        "display_width": None, "display_height": None,
+        "rotation": 0, "sar": None, "avg_fps": None,
+        "bit_rate": _int(fmt.get("bit_rate")),
+        "format": fmt.get("format_name"),
+        "video_stream": v.get("index") if v else None,
+        "audio_stream": a.get("index") if a else None,
+        "audio_codec": a.get("codec_name") if a else None,
+        "sample_rate": _int(a.get("sample_rate")) if a else None,
+        "channels": a.get("channels") if a else None,
+    }
+    if v is not None:
+        width, height = _int(v.get("width")), _int(v.get("height"))
+        if not width or not height:
+            raise VideoError(f"{src}: video stream {v.get('index')} reports no picture size")
+        fps, avg = _ratio(v.get("r_frame_rate")), _ratio(v.get("avg_frame_rate"))
+        sar = _ratio(v.get("sample_aspect_ratio")) or Fraction(1)
+        rotation = 0
+        for side in v.get("side_data_list") or []:
+            if isinstance(side, dict) and _number(side.get("rotation")) is not None:
+                rotation = int(round(float(side["rotation"])))
+        if not rotation:
+            rotation = int(_number((v.get("tags") or {}).get("rotate")) or 0)
+        rotation %= 360
+        disp_w, disp_h = _even(width * sar), height
+        if rotation in (90, 270):
+            disp_w, disp_h = disp_h, disp_w
+        result.update({
+            "width": width, "height": height,
+            "fps": round(float(fps), 6) if fps else None,
+            "codec": v.get("codec_name"), "pix_fmt": v.get("pix_fmt"),
+            "display_width": disp_w, "display_height": disp_h,
+            "rotation": rotation, "sar": f"{sar.numerator}:{sar.denominator}",
+            "avg_fps": round(float(avg), 6) if avg else None,
+        })
     return result
 
 
-def reframe(ffmpeg: str, src: Path, out: Path, aspect: str, fit: str = "crop", size: str | None = None) -> dict:
-    """Crop (default) or pad to an aspect shape, scaled to the canonical size for that shape."""
-    meta = info(ffmpeg, src)
-    tw, th = _parse_size(size) if size else ASPECT_SIZES.get(aspect, (0, 0))
-    if not tw:
-        raise VideoError(f"aspect must be one of {sorted(ASPECT_SIZES)}, not {aspect!r}")
-    vf = _reframe_filter(meta["width"], meta["height"], tw, th, fit)
-    result = _encode(ffmpeg, src, out, vf, None, meta["audio"])
-    result.update({"source": meta["path"], "aspect": aspect, "fit": fit, "target_width": tw, "target_height": th})
+def _require_video(meta: dict) -> None:
+    if not meta.get("video"):
+        raise VideoError(f"no video stream in {meta['path']} (audio-only input)")
+
+
+# ---------------------------------------------------------------- loudness
+
+
+_LOUDNORM_BLOCK = re.compile(r"\{[^{}]*\"input_i\"[^{}]*\}", re.S)
+
+
+def _parse_loudnorm(stderr: str) -> dict | None:
+    blocks = _LOUDNORM_BLOCK.findall(stderr or "")
+    if not blocks:
+        return None
+    try:
+        raw = json.loads(blocks[-1])
+    except ValueError:
+        return None
+    measured = {k: _number(v) for k, v in raw.items() if k != "normalization_type"}
+    measured["normalization_type"] = raw.get("normalization_type")
+    return measured
+
+
+def _trim(meta: dict, start: float | None, end: float | None) -> tuple[list[str], list[str], dict | None]:
+    """(-ss before -i, -t after -i, report) for an optional [start, end) window in seconds."""
+    if start is None and end is None:
+        return [], [], None
+    s = start or 0.0
+    duration = meta.get("duration")
+    if end is not None and end <= s:
+        raise UsageError(f"--end ({end:g} s) must be after --start ({s:g} s)")
+    if duration and s >= duration:
+        raise UsageError(f"--start ({s:g} s) is at or past the end of the clip ({duration:g} s)")
+    if duration and end is not None:
+        end = min(end, duration)
+    pre = ["-ss", f"{s:.3f}"] if s else []
+    post = ["-t", f"{end - s:.3f}"] if end is not None else []
+    return pre, post, {"start": s, "end": end}
+
+
+def _is_silent(measured: dict | None) -> bool:
+    value = (measured or {}).get("input_i")
+    return value is None or value <= SILENCE_LUFS
+
+
+def loudness(ffmpeg: str, src: Path, target: float = -14.0, start: float | None = None,
+             end: float | None = None, meta: dict | None = None) -> dict:
+    """Integrated loudness, loudness range and true peak via FFmpeg's loudnorm analysis pass.
+
+    Returns the measured input values and loudnorm's predicted output for the
+    target. Silence (no measurable loudness) reports null values and
+    `silent: true` instead of the -inf FFmpeg prints. Works on audio-only files.
+    """
+    _check_lufs(target)
+    meta = meta or info(ffmpeg, src)
+    if not meta["audio"]:
+        raise VideoError(f"{src}: no audio stream to measure")
+    pre, post, window = _trim(meta, start, end)
+    cmd = [
+        ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "info", *pre, "-i", _arg(src), *post,
+        "-map", f"0:{meta['audio_stream']}", "-vn", "-sn", "-dn",
+        "-af", f"loudnorm=I={target:g}:TP={TRUE_PEAK:g}:LRA={LRA_TARGET:g}:print_format=json",
+        "-f", "null", "-",
+    ]
+    proc = _run_proc(cmd)
+    measured = _parse_loudnorm(proc.stderr)
+    if measured is None:
+        tail = _tail(proc.stderr)
+        raise VideoError(f"ffmpeg loudness analysis produced no measurement: {tail}" if tail
+                         else "ffmpeg loudness analysis produced no measurement")
+    result = {"path": str(src), "target_lufs": target, "measured": measured, "silent": _is_silent(measured)}
+    if window:
+        result["trim"] = window
     return result
 
 
-def export_platform(ffmpeg: str, src: Path, out: Path, preset: str) -> dict:
-    """Finish a clip for a platform: canonical shape (centre-crop) plus loudness normalised to the preset target."""
-    spec = PLATFORM_PRESETS.get(preset)
-    if not spec:
-        raise VideoError(f"preset must be one of {sorted(PLATFORM_PRESETS)}, not {preset!r}")
+def _loudnorm_two_pass(target: float, m: dict) -> tuple[str, float]:
+    """Second-pass loudnorm from a first-pass measurement: linear gain when it fits under the
+    true-peak ceiling (FFmpeg falls back to dynamic on its own when it does not). The LRA
+    target is raised to cover the measured range so a wide-range mix stays linear."""
+    lra = max(LRA_TARGET, min(50.0, math.ceil((m.get("input_lra") or 0.0) + 1.0)))
+    values = (m.get("input_i"), m.get("input_tp"), m.get("input_lra"), m.get("input_thresh"), m.get("target_offset"))
+    if any(v is None for v in values):
+        return f"loudnorm=I={target:g}:TP={TRUE_PEAK:g}:LRA={lra:g}:print_format=json", lra
+    i, tp, lra_in, thresh, offset = values
+    return (
+        f"loudnorm=I={target:g}:TP={TRUE_PEAK:g}:LRA={lra:g}:measured_I={i:.2f}:measured_TP={tp:.2f}"
+        f":measured_LRA={lra_in:.2f}:measured_thresh={thresh:.2f}:offset={offset:.2f}:linear=true"
+        f":print_format=json"
+    ), lra
+
+
+# ---------------------------------------------------------------- filters
+
+
+def shape_filter(tw: int, th: int, fit: str, focus: tuple[float, float] = (0.5, 0.5), sar_fix: bool = False) -> str:
+    """Filtergraph that turns any decoded frame into exactly tw x th.
+
+    crop: fill the frame, cut the overflow at `focus` (0..1 per axis).
+    pad:  fit inside, black bars.
+    blur: fit inside over a blurred, slightly darkened fill of the same shot.
+    Expressions use the decoded frame (`iw`/`ih`), so autorotated phone
+    footage is shaped by what is displayed; `sar_fix` first resamples
+    anamorphic pixels to square.
+    """
+    pre = "scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1," if sar_fix else ""
+    if fit == "crop":
+        fx, fy = focus
+        return (
+            pre + f"crop=w='min(iw,trunc(ih*{tw}/{th}/2)*2)':h='min(ih,trunc(iw*{th}/{tw}/2)*2)'"
+            f":x='(iw-ow)*{fx:g}':y='(ih-oh)*{fy:g}',scale={tw}:{th}:flags=lanczos,setsar=1"
+        )
+    fitted = f"scale={tw}:{th}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos"
+    if fit == "pad":
+        return pre + f"{fitted},pad={tw}:{th}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+    if fit == "blur":
+        return (
+            pre + f"split=2[vfbg][vffg];"
+            f"[vfbg]scale={tw}:{th}:force_original_aspect_ratio=increase:flags=bilinear,crop={tw}:{th},"
+            f"boxblur=luma_radius='min(w,h)/20':luma_power=2:chroma_radius='min(cw,ch)/20':chroma_power=2,"
+            f"eq=brightness=-0.06[vfbgb];"
+            f"[vffg]{fitted}[vffgs];[vfbgb][vffgs]overlay=x=(W-w)/2:y=(H-h)/2,setsar=1"
+        )
+    raise UsageError(f"fit must be one of {', '.join(FITS)}, not {fit!r}")
+
+
+def _needs_sar_fix(meta: dict) -> bool:
+    sar = _ratio(meta.get("sar"))
+    return bool(sar) and sar != 1
+
+
+def _subtitles_filter(name: str, style: str | None, font_size: float | None) -> str:
+    """libass burn-in of a caption file that sits in the run's working directory as `name`
+    (no drive letters or spaces reach the filtergraph, so no escaping is needed)."""
+    if name.endswith((".ass", ".ssa")) and style is None and font_size is None:
+        return f"subtitles=filename={name}"  # an ASS file carries its own styling
+    spec = dict(CAPTION_STYLES[style or "shorts"])
+    if font_size is not None:
+        spec["FontSize"] = f"{font_size:g}"
+    force = ",".join(f"{k}={v}" for k, v in spec.items())
+    return f"subtitles=filename={name}:force_style='{force}'"
+
+
+# ---------------------------------------------------------------- encode
+
+
+def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: str | None = None,
+            trim: tuple[list[str], list[str]] = ([], []), crf: int = DEFAULT_CRF,
+            captions: Path | None = None, style: str | None = None, font_size: float | None = None,
+            copy_audio: bool = False) -> str:
+    """One H.264 encode of the first real video stream (+ first audio stream). Returns FFmpeg's stderr."""
+    if captions is not None and not has_filter(ffmpeg, "subtitles"):
+        raise ProviderUnavailable("this FFmpeg build has no libass `subtitles` filter, needed to burn captions",
+                                  hint="use a full FFmpeg build (winget install Gyan.FFmpeg) or set FFMPEG_EXE")
+    pre, post = trim
+    with contextlib.ExitStack() as stack:
+        cwd = None
+        if captions is not None:
+            work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="videoforge-burn-")))
+            name = "captions" + captions.suffix.lower()
+            shutil.copyfile(captions, work / name)
+            vf = f"{vf},{_subtitles_filter(name, style, font_size)}"
+            cwd = str(work)
+        tmp = stack.enter_context(_atomic(out_abs))
+        cmd = [
+            ffmpeg, "-hide_banner", "-nostdin", "-nostats", "-v", "info" if af else "error", "-y",
+            *pre, "-i", _arg(src), *post, "-map", f"0:{meta['video_stream']}",
+        ]
+        if meta["audio"]:
+            cmd += ["-map", f"0:{meta['audio_stream']}"]
+        cmd += ["-sn", "-dn", "-vf", vf]
+        if meta["audio"]:
+            if af:
+                cmd += ["-af", af]
+            if copy_audio and not af:
+                cmd += ["-c:a", "copy"]
+            else:
+                cmd += ["-c:a", "aac", "-b:a", AUDIO_BITRATE]
+        else:
+            cmd += ["-an"]
+        cmd += [*X264, "-crf", str(crf), "-movflags", "+faststart", "-f", VIDEO_SUFFIXES[out_abs.suffix.lower()],
+                str(tmp)]
+        return _run_proc(cmd, cwd=cwd).stderr
+
+
+def _caption_input(captions: Path | None) -> Path | None:
+    if captions is None:
+        return None
+    _require_input(captions)
+    if captions.suffix.lower() not in CAPTION_SUFFIXES:
+        raise UsageError(f"captions must be {', '.join(CAPTION_SUFFIXES)}, not {captions.name!r}")
+    return captions
+
+
+def _check_crf(crf: int) -> int:
+    if not 0 <= crf <= 51:
+        raise UsageError(f"crf must be 0-51 (lower is better quality; default {DEFAULT_CRF}), not {crf}")
+    return crf
+
+
+def reframe(ffmpeg: str, src: Path, out: Path, aspect: str, fit: str = "crop", size: str | None = None, *,
+            start: float | None = None, end: float | None = None, focus: str | None = None,
+            crf: int = DEFAULT_CRF, captions: Path | None = None, style: str | None = None,
+            font_size: float | None = None) -> dict:
+    """Crop (default), pad or blur-fill to an aspect shape at its canonical size (or an even WxH)."""
+    if size:
+        tw, th = _parse_size(size)
+    elif aspect in ASPECT_SIZES:
+        tw, th = ASPECT_SIZES[aspect]
+    else:
+        raise UsageError(f"aspect must be one of {sorted(ASPECT_SIZES)}, not {aspect!r}")
+    focus_xy = parse_focus(focus)
+    _check_crf(crf)
+    captions = _caption_input(captions)
     meta = info(ffmpeg, src)
-    before = None
-    af = None
-    if meta["audio"]:
-        before = loudness(ffmpeg, src, spec["target_lufs"])["measured"]
-        af = f"loudnorm=I={spec['target_lufs']:g}:TP=-1.5:LRA=11"
-    tw, th = spec["size"]
-    vf = _reframe_filter(meta["width"], meta["height"], tw, th, spec["fit"])
-    result = _encode(ffmpeg, src, out, vf, af, meta["audio"])
-    after = loudness(ffmpeg, out, spec["target_lufs"])["measured"] if meta["audio"] else None
+    _require_video(meta)
+    out_abs = _output(src, out, VIDEO_SUFFIXES, "output")
+    pre, post, window = _trim(meta, start, end)
+    vf = shape_filter(tw, th, fit, focus_xy, _needs_sar_fix(meta))
+    _encode(ffmpeg, src, out_abs, meta, vf, trim=(pre, post), crf=crf, captions=captions, style=style,
+            font_size=font_size)
+    result = info(ffmpeg, out_abs)
     result.update({
-        "source": meta["path"],
-        "preset": preset,
-        "target_lufs": spec["target_lufs"],
-        "loudness_before_input_i": before.get("input_i") if before else None,
-        "loudness_after_input_i": after.get("input_i") if after else None,
+        "source": meta["path"], "aspect": aspect, "fit": fit, "target_width": tw, "target_height": th,
+        "focus": list(focus_xy), "trim": window, "captions": str(captions) if captions else None,
     })
     return result
 
 
-def fetch(provider_path: str, url: str, outdir: Path) -> dict:
-    """Download source footage with yt-dlp into outdir. The only network command in Video-Forge."""
+def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: float | None = None,
+                    end: float | None = None, fit: str | None = None, focus: str | None = None,
+                    lufs: float | None = None, crf: int = DEFAULT_CRF, captions: Path | None = None,
+                    style: str | None = None, font_size: float | None = None) -> dict:
+    """Finish a clip for a platform: canonical shape plus two-pass loudness normalisation.
+
+    The first loudnorm pass is the `before` measurement (which the report
+    needs anyway); the encode reuses it for linear gain, so the mix is moved,
+    not compressed, whenever the true-peak ceiling allows. The output is
+    measured again and both numbers are reported.
+    """
+    spec = PLATFORM_PRESETS.get(preset)
+    if not spec:
+        raise UsageError(f"preset must be one of {sorted(PLATFORM_PRESETS)}, not {preset!r}")
+    target = spec["target_lufs"] if lufs is None else lufs
+    _check_lufs(target)
+    _check_crf(crf)
+    fit = fit or spec["fit"]
+    focus_xy = parse_focus(focus)
+    captions = _caption_input(captions)
+    meta = info(ffmpeg, src)
+    _require_video(meta)
+    out_abs = _output(src, out, VIDEO_SUFFIXES, "output")
+    pre, post, window = _trim(meta, start, end)
+    warnings: list[str] = []
+    before = after = None
+    af = None
+    normalization = "none"
+    lra = None
+    if meta["audio"]:
+        before = loudness(ffmpeg, src, target, start, end, meta=meta)["measured"]
+        if _is_silent(before):
+            warnings.append("audio is silent (at or below the -70 LUFS gate); loudness left unchanged")
+        else:
+            loudnorm, lra = _loudnorm_two_pass(target, before)
+            af = f"{loudnorm},aresample={AUDIO_RATE}"
+    tw, th = spec["size"]
+    vf = shape_filter(tw, th, fit, focus_xy, _needs_sar_fix(meta))
+    stderr = _encode(ffmpeg, src, out_abs, meta, vf, af=af, trim=(pre, post), crf=crf, captions=captions,
+                     style=style, font_size=font_size)
+    if af:
+        second = _parse_loudnorm(stderr)
+        normalization = (second or {}).get("normalization_type") or "unknown"
+    result = info(ffmpeg, out_abs)
+    if meta["audio"]:
+        after = loudness(ffmpeg, out_abs, target, meta=result)["measured"]
+        if af and after.get("input_i") is not None and abs(after["input_i"] - target) > 1.0:
+            warnings.append(f"output loudness {after['input_i']:g} LUFS is more than 1 LU from the {target:g} target")
+    result.update({
+        "source": meta["path"],
+        "preset": preset,
+        "target_lufs": target,
+        "loudness_before_input_i": before.get("input_i") if before else None,
+        "loudness_after_input_i": after.get("input_i") if after else None,
+        "loudness_after_true_peak": after.get("input_tp") if after else None,
+        "normalization": normalization,
+        "lra_target": lra,
+        "fit": fit,
+        "focus": list(focus_xy),
+        "trim": window,
+        "captions": str(captions) if captions else None,
+        "warnings": warnings,
+    })
+    return result
+
+
+def burn(ffmpeg: str, src: Path, captions: Path, out: Path, *, style: str | None = None,
+         font_size: float | None = None, crf: int = DEFAULT_CRF) -> dict:
+    """Burn a caption file (SRT/VTT/ASS) into the picture at the clip's own size; audio is copied."""
+    _check_crf(crf)
+    captions = _caption_input(captions)
+    meta = info(ffmpeg, src)
+    _require_video(meta)
+    out_abs = _output(src, out, VIDEO_SUFFIXES, "output")
+    if _same_file(captions, out_abs):
+        raise UsageError("output is the caption file; choose another path")
+    pre = "scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1," if _needs_sar_fix(meta) else ""
+    vf = pre + "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
+    _encode(ffmpeg, src, out_abs, meta, vf, crf=crf, captions=captions, style=style, font_size=font_size,
+            copy_audio=meta.get("audio_codec") == "aac")
+    result = info(ffmpeg, out_abs)
+    result.update({"source": meta["path"], "captions": str(captions), "style": style or (
+        "file" if captions.suffix.lower() in (".ass", ".ssa") and font_size is None else "shorts")})
+    return result
+
+
+def thumbnail(ffmpeg: str, src: Path, out: Path, *, at: float | None = None, size: str | None = None) -> dict:
+    """One still for a platform thumbnail or poster: the frame at `at` seconds, or else the most
+    representative frame of a short window a quarter of the way in (FFmpeg `thumbnail`)."""
+    meta = info(ffmpeg, src)
+    _require_video(meta)
+    out_abs = _output(src, out, IMAGE_SUFFIXES, "thumbnail")
+    duration = meta.get("duration") or 0.0
+    if at is not None and duration and at >= duration:
+        raise UsageError(f"--at ({at:g} s) is at or past the end of the clip ({duration:g} s)")
+    seek = at if at is not None else round(duration * 0.25, 3)
+    filters = ["scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1"] if _needs_sar_fix(meta) else []
+    if at is None:
+        filters.append("thumbnail=n=60")
+    if size:
+        tw, th = _parse_size(size)
+        filters.append(shape_filter(tw, th, "crop"))
+    cmd = [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y"]
+    if seek:
+        cmd += ["-ss", f"{seek:.3f}"]
+    cmd += ["-i", _arg(src), "-map", f"0:{meta['video_stream']}", "-an", "-sn", "-dn"]
+    if filters:
+        cmd += ["-vf", ",".join(filters)]
+    cmd += ["-frames:v", "1", "-update", "1"]
+    if out_abs.suffix.lower() in (".jpg", ".jpeg"):
+        cmd += ["-q:v", "2"]
+    with _atomic(out_abs) as tmp:
+        _run([*cmd, str(tmp)])
+    probe = info(ffmpeg, out_abs)
+    return {
+        "source": meta["path"], "path": str(out_abs), "width": probe["width"], "height": probe["height"],
+        "at": seek, "method": "timed" if at is not None else "representative", "bytes": out_abs.stat().st_size,
+    }
+
+
+# ---------------------------------------------------------------- ingest / render
+
+
+_URL = re.compile(r"^https?://[^\s]+$", re.I)
+
+
+def fetch(provider_path: str, url: str, outdir: Path, *, playlist: bool = False, max_height: int | None = None,
+          ffmpeg: str | None = None) -> dict:
+    """Download source footage with yt-dlp into outdir. The only network command in Video-Forge.
+
+    Only http(s) URLs are accepted and the URL is passed after `--`, so it can
+    never be read as a yt-dlp option. A playlist URL downloads one video unless
+    `playlist` is set. The resolved FFmpeg is handed to yt-dlp for merging
+    (FFMPEG_EXE stays a decision there too), and each file is probed.
+    """
+    if not _URL.match(url or ""):
+        raise UsageError(f"url must be an http(s) URL, not {url!r}")
+    if max_height is not None and max_height <= 0:
+        raise UsageError(f"max height must be a positive number of pixels, not {max_height}")
+    outdir = Path(os.path.abspath(outdir))
     outdir.mkdir(parents=True, exist_ok=True)
     template = str(outdir / "%(title).200B [%(id)s].%(ext)s")
-    stdout = _run([provider_path, "--print", "after_move:filepath", "-o", template, url], timeout=3600)
+    cmd = [provider_path, "--yes-playlist" if playlist else "--no-playlist",
+           "--print", "after_move:filepath", "-o", template]
+    if ffmpeg:
+        cmd += ["--ffmpeg-location", ffmpeg]
+    if max_height:
+        cmd += ["-f", f"bv*[height<={max_height}]+ba/b[height<={max_height}]"]
+    stdout = _run([*cmd, "--", url], timeout=6 * 3600)
     files = [line.strip() for line in stdout.splitlines() if line.strip()]
-    return {"url": url, "outdir": str(outdir), "files": files}
+    media = []
+    if ffmpeg:
+        for name in files:
+            try:
+                probe = info(ffmpeg, Path(name))
+            except VideoError:
+                continue
+            keys = ("path", "width", "height", "fps", "duration", "codec", "audio", "bytes")
+            media.append({k: probe[k] for k in keys})
+    return {"url": url, "outdir": str(outdir), "files": files, "media": media, "playlist": playlist}
 
 
 def render_project(project: Path, out: Path, quality: str = "standard") -> dict:
@@ -240,17 +760,17 @@ def render_project(project: Path, out: Path, quality: str = "standard") -> dict:
     """
     if not project.is_dir():
         raise InputMissing(f"project folder not found: {project}")
+    if quality not in ("draft", "standard", "high"):
+        raise UsageError(f"quality must be draft, standard or high, not {quality!r}")
+    if out.suffix.lower() != ".mp4":
+        raise UsageError(f"render output must end in .mp4, not {out.name!r}")
     provider = providers.hyperframes_provider()
     if not provider["available"]:
-        raise ProviderUnavailable(provider["reason"] or "hyperframes is not available")
-    if quality not in ("draft", "standard", "high"):
-        raise VideoError(f"quality must be draft, standard or high, not {quality!r}")
-    out_abs = out if out.is_absolute() else (Path.cwd() / out)
+        raise ProviderUnavailable(provider["reason"] or "hyperframes is not available", hint=providers.HYPERFRAMES_HINT)
+    out_abs = Path(os.path.abspath(out))
     out_abs.parent.mkdir(parents=True, exist_ok=True)
     try:
-        argv = providers.hyperframes_argv(
-            provider["path"], ["render", "--output", str(out_abs), "--quality", quality]
-        )
+        argv = providers.hyperframes_argv(provider["path"], ["render", "--output", str(out_abs), "--quality", quality])
     except ValueError as exc:
         raise VideoError(str(exc)) from None
     env = dict(os.environ)
@@ -258,13 +778,12 @@ def render_project(project: Path, out: Path, quality: str = "standard") -> dict:
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=3600, cwd=str(project), env=env,
+            timeout=3600, cwd=str(project), env=env, stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VideoError(f"hyperframes render did not finish: {exc}") from None
     if proc.returncode != 0:
-        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-12:])
-        raise VideoError(f"hyperframes render failed (exit {proc.returncode}): {tail}")
+        raise VideoError(f"hyperframes render failed (exit {proc.returncode}): {_tail(proc.stderr or proc.stdout)}")
     if not out_abs.is_file() or out_abs.stat().st_size == 0:
         raise VideoError(f"hyperframes render produced no output at {out_abs}")
     result = {
@@ -275,10 +794,10 @@ def render_project(project: Path, out: Path, quality: str = "standard") -> dict:
         "quality": quality,
         "bytes": out_abs.stat().st_size,
     }
-    ffmpeg = providers.ffmpeg_provider()
-    if ffmpeg["available"]:
+    ffmpeg, _, _ = providers.ffmpeg_tools()
+    if ffmpeg:
         try:
-            meta = info(ffmpeg["path"], out_abs)
+            meta = info(ffmpeg, out_abs)
             result.update({k: meta[k] for k in ("width", "height", "fps", "duration", "codec", "pix_fmt")})
         except VideoError:
             pass  # the render bytes are the proof; the probe is decoration here

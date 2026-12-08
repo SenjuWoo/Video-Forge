@@ -4,3 +4,7 @@
 *.ps1 text eol=crlf
 *.png binary
 *.zip binary
+
+# release zips (git archive) carry runtime, presentation and tests; the vendored
+# prompt gallery stays on main only (DECISIONS.md 2026-12-06)
+/reference export-ignore

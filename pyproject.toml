@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "videoforge"
-version = "0.2.1"
+version = "0.3.0"
 description = "Editorial video finishing for coding agents: reframe, loudness, platform exports, captions and HTML-to-MP4 renders"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,3 +18,10 @@ videoforge = "videoforge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM"]

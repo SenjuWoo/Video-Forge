@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.3.0 — 2026-12-08
+
+Full audit and upgrade. Existing commands, flags, JSON keys and exit codes are kept;
+everything below is a fix or an addition.
+
+### Fixed
+
+- **Source destroyed when the output path resolved to the input** (e.g. an absolute
+  path to the same file): refused with exit 2 before FFmpeg runs. Every output is now
+  written to a temporary sibling and moved into place only on success, so a failed
+  encode no longer leaves a partial file or clobbers a previous good one.
+- **Rotated phone footage was cropped from its stored size**, not the displayed one
+  (a 9:16 crop of a rotated clip zoomed into a narrow strip). Crop/pad geometry is now
+  computed inside the filtergraph from the decoded, autorotated frame.
+- **Anamorphic (non-square-pixel) sources were distorted** by reframe/export; pixels
+  are resampled to square first.
+- **Silent audio tracks**: `loudness` printed invalid JSON (`-Infinity`) and `export`
+  failed with exit 6. Silence now reports null values and `silent: true`, and export
+  leaves it unchanged with a warning. JSON output refuses NaN/Infinity outright.
+- **`export` wrote 96 kHz AAC** (loudnorm upsamples internally); audio is 48 kHz.
+- **`fetch` option injection**: a URL starting with `-` reached yt-dlp as an option.
+  Only http(s) URLs are accepted, passed after `--`.
+- **Usage errors and unexpected exceptions printed text/tracebacks** instead of the
+  JSON error document; both are JSON now (exit 2 / exit 6, `internal_error`).
+- **doctor passed with ffprobe missing**, though every media command needs it;
+  ffprobe is part of the FFmpeg check (`FFPROBE_EXE` joins the decision variables).
+- **`info`** crashed on `0/0` frame rates and reported attached cover art as the
+  video stream; cover art is skipped, and audio-only files report `video: false`
+  (so `loudness` works on audio files).
+- **captions**: the worker passed an undocumented `return_timestamps="chunk"` that
+  only worked because it is truthy; an open-ended last segment became a zero-length
+  cue; the failure message sliced 400 *lines* of stderr; the GPU lock gave up after
+  5 s on Windows (blocked forever on POSIX) instead of queueing like AssetForge
+  (`ASSETFORGE_AUDIO_GPU_WAIT`, default 4 h).
+- Outputs with a non-MP4/MOV suffix silently broke the H.264-MP4 contract (now exit
+  2); explicit stream mapping (first real video + first audio, no subtitle/data
+  streams); paths that start with `-` can no longer read as FFmpeg options.
+- `videoforge.cmd` without a `.venv` could not import the package; `Install.ps1`
+  checks for Python 3.11+ (falls back to the `py` launcher, `VIDEOFORGE_PYTHON`
+  overrides), writes the `.pth` as UTF-8, and `-Rollback` now swaps instead of
+  deleting the current environment.
+
+### New
+
+- `reframe`/`export`: `--start`/`--end` trim, `--focus X[,Y]` crop position,
+  `--fit blur` (blurred fill instead of bars), `--crf`, `--captions FILE` burn-in
+  in the same encode; aspect `4:5`.
+- `export`: two-pass **linear** loudness normalisation from the measurement it
+  already takes (reports `normalization`, `loudness_after_true_peak`,
+  `lra_target`, `warnings`); presets `tiktok` and `instagram-feed` (1080×1350);
+  `--lufs` override.
+- `burn SRC CAPTIONS OUT`: libass burn-in of SRT/VTT/ASS with `shorts`, `classic`
+  and `boxed` looks (`--font-size`); Windows paths with spaces and drive colons are
+  safe.
+- `thumbnail SRC OUT.png|.jpg`: most representative frame or `--at T`, `--size`
+  crop-fill.
+- `captions`: readable cue shaping (`--max-chars 42`, `--lines 2`,
+  `--max-duration 7`; split at sentence ends, commas and pauses, no overlaps,
+  minimum display time) and `--words` word-level timings for shorts-style captions;
+  `--max-chars 0` keeps Whisper's raw segments.
+- `fetch`: one video per playlist URL unless `--playlist`; `--max-height`; the
+  resolved FFmpeg is handed to yt-dlp for merging; downloaded files are probed
+  (`media`).
+- `info`: `display_width`/`display_height`, `rotation`, `sar`, `avg_fps`,
+  `bit_rate`, `format`, stream indexes, audio codec/sample rate/channels.
+- `loudness`: `--start`/`--end`, `silent`.
+
+### Changed
+
+- doctor/providers probe in parallel; media commands resolve FFmpeg by path
+  without a version probe, and `fetch` no longer runs `yt-dlp --version` first
+  (~1.1 s saved per fetch here); `export` probes 2 files instead of 4.
+- CI lints with ruff (pinned 0.17.6); release zips exclude `reference/` through
+  `.gitattributes` `export-ignore` instead of a remembered pathspec.
+- AGENTS.md describes every command and the current contract.
+
 ## 0.2.1 — 2026-12-06
 
 Presentation-only patch on 0.2.0: no runtime code changed.

@@ -1,7 +1,7 @@
 # Video-Forge
 
 > Editorial video finishing for coding agents — reframe, loudness, platform exports,
-> timed captions and HTML-to-MP4 renders, one JSON document per command.
+> timed and burned-in captions, thumbnails and HTML-to-MP4 renders, one JSON document per command.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/SenjuWoo/Video-Forge/ci.yml?branch=main)](https://github.com/SenjuWoo/Video-Forge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/SenjuWoo/Video-Forge)](https://github.com/SenjuWoo/Video-Forge/releases)
@@ -24,17 +24,29 @@ read-only); neither copies the other's code or installs anything.
 
 ## What it does
 
-- **Probe** any clip — size, fps, duration, codec, pixel format, audio — before you touch it.
-- **Reframe** to 9:16, 16:9 or 1:1 by centre-crop or pad, at canonical platform sizes or an explicit even `WxH`.
-- **Measure and fix loudness** — integrated LUFS / LRA / true peak, and single-pass `loudnorm`
-  normalisation reported with the **before and after** numbers in the same JSON document.
-- **Export platform presets** (`shorts` / `reels` / `youtube`): canonical shape plus loudness to −14 LUFS.
-- **Caption speech** to timed SRT or VTT from Whisper chunk timestamps, reusing the installed
-  AssetForge speech runtime read-only — no second model runtime is ever built.
+- **Probe** any clip — stored *and displayed* size (phone rotation, anamorphic SAR), fps, duration,
+  codecs, audio — before you touch it.
+- **Reframe** to 9:16, 16:9, 1:1 or 4:5 by crop (with a `--focus` point), pad, or blur-fill, at canonical
+  platform sizes or an explicit even `WxH`; trim with `--start`/`--end`. Rotated phone footage and
+  anamorphic sources are shaped by what a player displays.
+- **Measure and fix loudness** — integrated LUFS / LRA / true peak, then **two-pass linear** `loudnorm`
+  (the mix is moved, not squashed, whenever the −1.5 dBTP ceiling allows), 48 kHz AAC, with the
+  **before and after** numbers and the normalisation used in the same JSON document. Silent tracks are
+  reported, not "normalised" into an error.
+- **Export platform presets** (`shorts` / `reels` / `tiktok` / `youtube` / `instagram-feed`): canonical
+  shape plus loudness to −14 LUFS (`--lufs` to override), optional burned-in captions in the same encode.
+- **Caption speech** to timed SRT or VTT from Whisper, reusing the installed AssetForge speech runtime
+  read-only — readable cues (≤ 42 chars × 2 lines by default, split at sentence ends, commas and pauses),
+  or word-timed shorts-style captions with `--words --max-chars 20 --lines 1`.
+- **Burn captions in** (`burn`, or `--captions` on reframe/export) with libass — `shorts`, `classic` and
+  `boxed` looks, or an `.ass` file's own styling.
+- **Thumbnails** — the most representative frame (or one at `--at`), crop-filled to any size.
 - **Render HTML compositions to MP4** through HyperFrames (timed HTML/CSS/JS scenes → deterministic video).
-- **Fetch source footage** from a URL into a folder you name, through yt-dlp.
-- Every command speaks the same contract: one JSON document on stdout, plain errors on stderr,
-  stable exit codes, argument-list subprocesses only — never shell strings.
+- **Fetch source footage** from an http(s) URL into a folder you name, through yt-dlp (one video per
+  playlist URL unless `--playlist`; `--max-height`).
+- Every command speaks the same contract: one JSON document on stdout (usage errors included), plain
+  errors on stderr, stable exit codes, argument-list subprocesses only — never shell strings. Outputs
+  land atomically; an output path that is the input is refused.
 
 ## Demo frames
 
@@ -61,7 +73,9 @@ under `docs/presentation/demo.mp4` as living proof of the HTML-to-MP4 path.*
 ```text
 videoforge info clip.mp4 --json
 videoforge export clip.mp4 short.mp4 --preset shorts --json     # 9:16 + loudness, measured before/after
-videoforge captions clip.mp4 clip.srt --json                    # timed SRT from speech
+videoforge captions clip.mp4 clip.srt --words --max-chars 20 --lines 1 --json   # shorts-style cues
+videoforge export clip.mp4 short.mp4 --start 0:12 --end 0:41 --focus 0.3 --captions clip.srt --json
+videoforge thumbnail clip.mp4 thumb.jpg --size 1280x720 --json
 videoforge render ./my-composition ./title.mp4 --json           # HTML composition → MP4
 ```
 
@@ -72,24 +86,29 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 
 | Command | What it does |
 | --- | --- |
-| `videoforge doctor --json` | Provider checks by cause; exit 5 when the required FFmpeg is missing |
+| `videoforge doctor --json` | Provider checks by cause; exit 5 when the required FFmpeg/ffprobe is missing |
 | `videoforge providers --json` | Each external tool: version, path, and a `use` line |
-| `videoforge info SRC --json` | Size, fps, duration, codec, pixel format, audio presence |
-| `videoforge loudness SRC [--target -14] --json` | Integrated LUFS / LRA / true peak via FFmpeg `loudnorm` analysis |
-| `videoforge reframe SRC OUT --aspect 9:16\|16:9\|1:1 [--fit crop\|pad] [--size WxH] --json` | Crop or pad to a platform shape |
-| `videoforge export SRC OUT --preset shorts\|reels\|youtube --json` | Canonical shape + loudness to −14 LUFS, measured before and after |
-| `videoforge fetch URL OUTDIR --json` | Download source footage with yt-dlp (exit 4 when absent) |
-| `videoforge captions SRC OUT.srt [--format srt\|vtt] [--language en] --json` | Timed captions via AssetForge's Whisper runtime, read-only |
+| `videoforge info SRC --json` | Stored and displayed size, rotation, SAR, fps, duration, codecs, audio |
+| `videoforge loudness SRC [--target -14] [--start T --end T] --json` | Integrated LUFS / LRA / true peak via FFmpeg `loudnorm` analysis |
+| `videoforge reframe SRC OUT --aspect 9:16\|16:9\|1:1\|4:5 [--fit crop\|pad\|blur] [--focus X[,Y]] [--size WxH] [--start --end] [--captions FILE] --json` | Shape to a platform frame |
+| `videoforge export SRC OUT --preset shorts\|reels\|tiktok\|youtube\|instagram-feed [--lufs] [--fit] [--focus] [--start --end] [--captions FILE] --json` | Shape + two-pass loudness, measured before and after |
+| `videoforge burn SRC CAPTIONS OUT [--style shorts\|classic\|boxed] [--font-size N] --json` | Burn SRT/VTT/ASS captions into the picture |
+| `videoforge thumbnail SRC OUT.png\|.jpg [--at T] [--size WxH] --json` | One still: representative or timed frame |
+| `videoforge captions SRC OUT.srt [--format srt\|vtt] [--words] [--max-chars 42] [--lines 2] [--language en] --json` | Timed captions via AssetForge's Whisper runtime, read-only |
 | `videoforge render PROJECT OUT.mp4 [--quality draft\|standard\|high] --json` | Render an HTML composition (HyperFrames) to MP4 |
+| `videoforge fetch URL OUTDIR [--playlist] [--max-height N] --json` | Download source footage with yt-dlp (exit 4 when absent) |
+
+Times are seconds or `[hh:]mm:ss[.ms]`. `--crf` (default 18) sets x264 quality on every encode.
 
 ## Contract
 
-- One JSON document on stdout per command. A failure prints
-  `{"error": {"message", "code", "kind"}}` on stdout and the plain line on stderr.
+- One JSON document on stdout per command, usage errors included. A failure prints
+  `{"error": {"message", "code", "kind", "hint"?}}` on stdout and the plain line on stderr.
 - Exit codes: `0` ok, `2` usage, `3` input missing, `4` provider unavailable,
   `5` doctor FAIL, `6` run failure.
-- FFmpeg-command output is H.264 yuv420p MP4 with `+faststart` (plays in browsers and
-  platform players); every dimension is even.
+- FFmpeg-command output is H.264 yuv420p MP4 (or MOV) with `+faststart` (plays in browsers and
+  platform players); every dimension is even. Outputs are written to a temporary sibling and moved
+  into place only on success.
 - Python 3.11+, standard library only. The forge itself has no third-party Python
   dependencies — FFmpeg, yt-dlp, Node, HyperFrames and the Whisper runtime are external
   providers it detects and calls, never installs.
@@ -98,7 +117,7 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 
 | Provider | Needed for | Detection |
 | --- | --- | --- |
-| FFmpeg (+ ffprobe beside it) | every media command | `FFMPEG_EXE`, else PATH |
+| FFmpeg + ffprobe (libass for burn-in) | every media command | `FFMPEG_EXE` / `FFPROBE_EXE`, else beside ffmpeg / PATH |
 | yt-dlp | `fetch` only | `YTDLP_EXE`, else PATH — not installed by this forge |
 | Whisper (AssetForge speech runtime) | `captions` | AssetForge's speech-runtime interpreter + smoke-test marker, read-only |
 | HyperFrames | `render` only | `HYPERFRAMES_EXE`, else PATH — not installed by this forge; needs Node ≥22.19 + FFmpeg |
@@ -119,8 +138,10 @@ is probed, and a wrong path makes the provider unavailable. See
 
 ## Status
 
-All nine commands are implemented and verified against generated clips, a real spoken
-clip, a real URL fetch and a real HTML-composition render (the demo above). CI runs on
+All eleven commands are implemented and verified against generated clips (including rotated,
+anamorphic, silent and audio-only sources), a real 49-second spoken clip (segment and word timings),
+a real HTML-composition render, and a real URL fetch (end to end at 0.2.0; the hardened yt-dlp
+argument list is unit-tested). CI runs on
 Windows and Ubuntu across Python 3.11–3.14. Release history lives in
 [`CHANGELOG.md`](CHANGELOG.md); progress and known gaps in [`STATE.md`](STATE.md);
 policy choices in [`DECISIONS.md`](DECISIONS.md).

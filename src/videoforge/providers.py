@@ -4,25 +4,47 @@ Detection is read-only: nothing here installs, downloads, launches a server or
 changes another tool's configuration. A set environment variable is a decision
 (same rule as AssetForge): only that file is probed, and a wrong path makes the
 provider unavailable with the reason named.
+
+Two depths of detection:
+
+- `*_provider()` builds the full doctor/providers record and runs the tool's
+  version flag to prove it starts. `all_providers()` runs those probes in
+  parallel (yt-dlp's one-file build alone takes seconds on a cold start).
+- `ffmpeg_tools()` / `yt_dlp_path()` only resolve paths, for the hot path of a
+  media command: the real FFmpeg/yt-dlp run that follows fails loudly anyway,
+  so paying a version probe on every command buys nothing.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+FFMPEG_HINT = "install FFmpeg (winget install Gyan.FFmpeg) or set FFMPEG_EXE (and FFPROBE_EXE)"
+YTDLP_HINT = "winget install yt-dlp.yt-dlp  (or pip install yt-dlp), or set YTDLP_EXE"
+HYPERFRAMES_HINT = "npm install -g hyperframes  (needs Node >= 22.19 and FFmpeg), or set HYPERFRAMES_EXE"
+SPEECH_HINT = "assetforge audio-setup speech"
 
-def _version_of(cmd: str, args: tuple[str, ...] = ("--version",), timeout: float = 30) -> str | None:
+
+def first_line(argv: list[str], timeout: float = 30) -> str | None:
+    """First non-empty output line of a command that exits 0, else None."""
     try:
         proc = subprocess.run(
-            [cmd, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+            argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, stdin=subprocess.DEVNULL,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
-    text = (proc.stdout or proc.stderr or "").strip().splitlines()
-    return text[0].strip() if text else None
+    if proc.returncode != 0:
+        return None
+    for line in (proc.stdout or proc.stderr or "").splitlines():
+        if line.strip():
+            return line.strip()
+    return None
 
 
 def _resolve(env: str, name: str) -> tuple[str | None, str]:
@@ -35,67 +57,96 @@ def _resolve(env: str, name: str) -> tuple[str | None, str]:
     found = shutil.which(name)
     if found:
         return found, ""
-    return None, f"not found on PATH (or set {env})"
-
-
-def ffmpeg_provider() -> dict:
-    path, reason = _resolve("FFMPEG_EXE", "ffmpeg")
-    version = _version_of(path) if path else None
-    if path and version is None:
-        path, reason = None, "ffmpeg ran but printed no version line"
-    return {
-        "id": "ffmpeg",
-        "title": "FFmpeg",
-        "kind": "cli",
-        "required": True,
-        "available": bool(path),
-        "version": version,
-        "path": path,
-        "reason": reason,
-        "capabilities": ["video.reframe", "video.platform_export", "audio.loudness"],
-        "use": "every command except doctor/providers; H.264 yuv420p output with +faststart",
-    }
+    return None, f"{name} not found on PATH (or set {env})"
 
 
 def ffprobe_path(ffmpeg: str) -> str | None:
+    """ffprobe for a given ffmpeg: FFPROBE_EXE if set (a decision), else beside ffmpeg, else PATH."""
+    chosen = os.environ.get("FFPROBE_EXE")
+    if chosen:
+        return chosen if Path(chosen).is_file() else None
     sibling = Path(ffmpeg).with_name("ffprobe.exe" if ffmpeg.lower().endswith(".exe") else "ffprobe")
     if sibling.is_file():
         return str(sibling)
     return shutil.which("ffprobe")
 
 
+def ffmpeg_tools() -> tuple[str | None, str | None, str]:
+    """(ffmpeg, ffprobe, reason) by path resolution only; both must exist to be usable."""
+    ffmpeg, reason = _resolve("FFMPEG_EXE", "ffmpeg")
+    if not ffmpeg:
+        return None, None, reason
+    ffprobe = ffprobe_path(ffmpeg)
+    if not ffprobe:
+        if os.environ.get("FFPROBE_EXE"):
+            return ffmpeg, None, f"FFPROBE_EXE is set to {os.environ['FFPROBE_EXE']!r}, which is not a file"
+        return ffmpeg, None, f"ffprobe not found beside {ffmpeg} or on PATH (or set FFPROBE_EXE)"
+    return ffmpeg, ffprobe, ""
+
+
+def ffmpeg_provider() -> dict:
+    ffmpeg, ffprobe, reason = ffmpeg_tools()
+    version = first_line([ffmpeg, "-hide_banner", "-version"]) if ffmpeg else None
+    if ffmpeg and version is None:
+        reason = reason or "ffmpeg did not run or printed no version line"
+    available = bool(ffmpeg and ffprobe and version)
+    return {
+        "id": "ffmpeg",
+        "title": "FFmpeg + ffprobe",
+        "kind": "cli",
+        "required": True,
+        "available": available,
+        "version": version,
+        "path": ffmpeg,
+        "ffprobe": ffprobe,
+        "reason": "" if available else reason,
+        "capabilities": ["video.probe", "video.reframe", "video.platform_export", "audio.loudness",
+                         "video.burn_captions", "video.thumbnail"],
+        "use": "every media command; H.264 yuv420p output with +faststart",
+        "install_hint": FFMPEG_HINT,
+    }
+
+
+def yt_dlp_path() -> tuple[str | None, str]:
+    return _resolve("YTDLP_EXE", "yt-dlp")
+
+
 def yt_dlp_provider() -> dict:
-    path, reason = _resolve("YTDLP_EXE", "yt-dlp")
-    version = _version_of(path) if path else None
+    path, reason = yt_dlp_path()
+    version = first_line([path, "--version"]) if path else None
     if path and version is None:
-        path, reason = None, "yt-dlp ran but printed no version line"
+        reason = "yt-dlp did not run or printed no version line"
+    available = bool(path and version)
     return {
         "id": "yt-dlp",
         "title": "yt-dlp (source-footage ingest)",
         "kind": "cli",
         "required": False,
-        "available": bool(path),
+        "available": available,
         "version": version,
         "path": path,
-        "reason": reason if path else reason or "not installed",
+        "reason": "" if available else reason,
         "capabilities": ["video.fetch"],
         "use": "videoforge fetch URL OUTDIR; optional ingest, never required to finish a clip",
-        "install_hint": "winget install yt-dlp.yt-dlp  (or pip install yt-dlp into this forge's venv)",
+        "install_hint": YTDLP_HINT,
     }
 
 
 def node_provider() -> dict:
     path, reason = _resolve("NODE_EXE", "node")
-    version = _version_of(path) if path else None
+    version = first_line([path, "--version"]) if path else None
+    if path and version is None:
+        reason = "node did not run or printed no version line"
+    available = bool(path and version)
     return {
         "id": "node",
         "title": "Node.js runtime",
         "kind": "runtime",
         "required": False,
-        "available": bool(path),
+        "available": available,
         "version": version,
         "path": path,
-        "reason": reason,
+        "reason": "" if available else reason,
         "capabilities": ["video.html_render"],
         "use": "HyperFrames' npm entry point runs on Node (videoforge render); no other command needs it",
     }
@@ -135,30 +186,18 @@ def hyperframes_argv(path: str, args: list[str]) -> list[str]:
     return [str(p), *argv_args]
 
 
-def _version_of_argv(argv: list[str], timeout: float = 30) -> str | None:
-    try:
-        proc = subprocess.run(
-            argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
-        )
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    text = (proc.stdout or proc.stderr or "").strip().splitlines()
-    return text[0].strip() if text else None
-
-
 def hyperframes_provider() -> dict:
     path, reason = _resolve("HYPERFRAMES_EXE", "hyperframes")
     version = None
     if path:
         try:
-            version = _version_of_argv(hyperframes_argv(path, ["--version"]))
+            version = first_line(hyperframes_argv(path, ["--version"]))
         except ValueError as exc:
             reason = str(exc)
-        if path and version is None and not reason:
-            reason = "hyperframes ran but printed no version line"
-    available = bool(path) and version is not None
-    if path and not available and reason == "not found on PATH (or set HYPERFRAMES_EXE)":
-        reason = "hyperframes ran but printed no version line"
+        else:
+            if version is None:
+                reason = "hyperframes did not run or printed no version line"
+    available = bool(path and version)
     return {
         "id": "hyperframes",
         "title": "HyperFrames (HTML-to-MP4)",
@@ -167,58 +206,61 @@ def hyperframes_provider() -> dict:
         "available": available,
         "version": version,
         "path": path,
-        "reason": "" if available else (reason or "not installed"),
+        "reason": "" if available else reason,
         "capabilities": ["video.html_render"],
-        "use": "videoforge render PROJECT OUT.mp4; needs Node >= 22.19 + FFmpeg, first render downloads headless Chrome (~290 MB cache); detection never downloads",
-        "install_hint": "npm install -g hyperframes  (needs Node >= 22.19 and FFmpeg)",
+        "use": "videoforge render PROJECT OUT.mp4; needs Node >= 22.19 + FFmpeg, first render downloads "
+               "headless Chrome (~290 MB cache); detection never downloads",
+        "install_hint": HYPERFRAMES_HINT,
     }
 
 
 def whisper_runtime_provider() -> dict:
-    """AssetForge's speech runtime, reused read-only for future caption timings.
+    """AssetForge's speech runtime, reused read-only for caption timings.
 
     Video-Forge never builds, installs or modifies that runtime; AssetForge's
-    `audio-setup speech` owns it. Presence only means the interpreter and its
-    smoke-test marker both exist.
+    `audio-setup speech` owns it. Presence means the interpreter and its
+    smoke-test marker both exist; the marker's package versions are reported.
     """
     home = Path(os.environ.get("ASSETFORGE_AUDIO_HOME") or (Path.home() / ".assetforge" / "audio"))
     env_dir = home / "envs" / "speech"
     python = env_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     marker = env_dir / "assetforge-runtime.json"
     available = python.is_file() and marker.is_file()
+    version = None
     if available:
         reason = ""
+        try:
+            data = json.loads(marker.read_text(encoding="utf-8"))
+            parts = [f"{k} {data[k]}" for k in ("transformers", "torch") if isinstance(data, dict) and data.get(k)]
+            version = ", ".join(parts) or None
+        except (OSError, ValueError):
+            version = None  # the marker's presence is the contract; its contents are decoration
     elif python.is_file():
-        reason = f"speech runtime interpreter exists at {python} but its smoke-test marker is missing; run: assetforge audio-setup speech"
+        reason = (f"speech runtime interpreter exists at {python} but its smoke-test marker is missing; "
+                  f"run: {SPEECH_HINT}")
     else:
-        reason = f"no AssetForge speech runtime at {env_dir}; run: assetforge audio-setup speech"
+        reason = f"no AssetForge speech runtime at {env_dir}; run: {SPEECH_HINT}"
     return {
         "id": "whisper-runtime",
         "title": "Whisper via the AssetForge speech runtime (read-only reuse)",
         "kind": "runtime",
         "required": False,
         "available": available,
-        "version": None,
+        "version": version,
         "path": str(python) if python.is_file() else None,
         "reason": reason,
         "capabilities": ["video.captions"],
-        "use": "videoforge captions SRC OUT.srt reuses AssetForge's installed whisper-large-v3-turbo read-only; no second Whisper copy",
+        "use": "videoforge captions SRC OUT.srt reuses AssetForge's installed whisper-large-v3-turbo read-only; "
+               "no second Whisper copy",
+        "install_hint": SPEECH_HINT,
         "details": {"audio_home": str(home), "marker": str(marker), "marker_present": marker.is_file()},
     }
 
 
+PROBES = (ffmpeg_provider, yt_dlp_provider, node_provider, whisper_runtime_provider, hyperframes_provider)
+
+
 def all_providers() -> list[dict]:
-    return [
-        ffmpeg_provider(),
-        yt_dlp_provider(),
-        node_provider(),
-        whisper_runtime_provider(),
-        hyperframes_provider(),
-    ]
-
-
-def get(provider_id: str) -> dict | None:
-    for provider in all_providers():
-        if provider["id"] == provider_id:
-            return provider
-    return None
+    """Every provider record, probed in parallel, in a stable order."""
+    with ThreadPoolExecutor(max_workers=len(PROBES)) as pool:
+        return list(pool.map(lambda probe: probe(), PROBES))

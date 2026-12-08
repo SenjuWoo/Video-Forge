@@ -35,11 +35,12 @@
     },
     "requires": [
       "python 3.11+",
-      "FFmpeg required",
+      "FFmpeg + ffprobe required (libass for caption burn-in)",
       "yt-dlp optional (fetch)",
-      "Node.js optional (render)"
+      "Node.js + HyperFrames optional (render)",
+      "AssetForge speech runtime optional (captions)"
     ],
     "platforms": ["windows", "linux", "macos"],
-    "notes": "Editorial video finishing (reframe, loudness, platform exports, captions, HTML renders). Sibling of AssetForge, which owns asset-video. Published at github.com/SenjuWoo/Video-Forge (MIT)."
+    "notes": "Editorial video finishing (reframe, loudness, platform exports, captions + burn-in, thumbnails, HTML renders). Install.ps1 is Windows; elsewhere pip install the checkout. Sibling of AssetForge, which owns asset-video. Published at github.com/SenjuWoo/Video-Forge (MIT)."
   }
 }

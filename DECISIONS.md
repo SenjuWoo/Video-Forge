@@ -2,6 +2,38 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-08 — 0.3.0
+
+- **Geometry comes from the decoded frame, not the probe.** Crop/pad/blur are
+  filtergraph expressions over `iw`/`ih` after FFmpeg's autorotation, with SAR
+  normalised first. ffprobe's stored size stays in `info` (`width`/`height`) and the
+  displayed size is added (`display_width`/`display_height`) — existing keys keep
+  their meaning.
+- **Two-pass linear loudness by default in `export`.** The before-measurement the
+  report always took is fed back as loudnorm's `measured_*`/`offset` with
+  `linear=true`; the LRA target is raised to the measured range so a wide mix is not
+  pushed into dynamic mode. FFmpeg still falls back to dynamic when linear gain would
+  break the -1.5 dBTP ceiling, and the report says which ran. No extra decode pass.
+- **Captions default to shaped cues** (42 chars × 2 lines, ≤ 7 s), the common
+  subtitle reading standard; `--max-chars 0` restores one cue per Whisper segment.
+  The `segments` key now carries the shaped cues.
+- **Burn-in runs libass from a scratch working directory** holding a copy of the
+  caption file as `captions.<ext>`: no drive letter, space or quote ever reaches the
+  filtergraph, so no escaping layer to get wrong.
+- **Usage errors are JSON.** argparse's `error()` raises the forge's `UsageError`;
+  `--help`/`--version` stay text. An unexpected exception becomes
+  `internal_error`/exit 6 (`VIDEOFORGE_DEBUG=1` prints the traceback).
+- **Hot path resolves providers by path only.** A broken FFmpeg now surfaces as the
+  real run's error (exit 6) instead of a pre-flight exit 4; doctor still runs every
+  version probe (in parallel).
+- **Never run `hyperframes init` for this forge.** Smoke-testing 0.10.25 showed
+  `init` silently installs six skills into every agent skill folder it can find
+  (Claude, Codex-style `.agents`, Copilot, Gemini) — 36 folders plus a lock file on
+  the test machine, removed again. Compositions are written by hand.
+- **Second opinion.** The local Backroom model (Qwen3-14B) reviewed the raw media
+  source unprompted by the audit's findings: 2 of its 10 claims were valid and
+  already found (non-MP4 suffix; silent overwrite), 8 were checked and rejected.
+
 ## 2026-12-06 — 0.2.1
 
 - **Cut v0.2.1 now as a presentation-only patch.** The runtime is identical

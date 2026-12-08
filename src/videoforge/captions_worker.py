@@ -4,14 +4,16 @@ Runs inside AssetForge's speech runtime (never inside Video-Forge's own
 environment, never importing the videoforge package): started as
 `<runtime python> -I captions_worker.py REQUEST.json` with an argument list.
 The request names the 16 kHz mono WAV to hear; the worker loads Whisper once,
-transcribes with chunk timestamps, and writes RESULT.json beside the request.
+transcribes with timestamps, and writes RESULT.json beside the request.
 That mirrors AssetForge's `audio_worker.py` protocol, but Video-Forge ships
 its own worker because AssetForge's Whisper check returns text without
 timings, and captions are timings.
 
-Request:  {"audio": "<wav path>", "language": "<optional ISO/name>"}
+Request:  {"audio": "<wav path>", "language": "<optional ISO/name>",
+           "model": "<hf id>", "timestamps": "segment" | "word"}
 Result:   {"ok": bool, "chunks": [{"start": f, "end": f, "text": s}],
-           "text": s, "model": s, "seconds": f, "error"?: s, "traceback"?: s}
+           "text": s, "model": s, "timestamps": s, "audio_seconds": f,
+           "seconds": f, "error"?: s, "traceback"?: s}
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ import time
 import traceback
 from pathlib import Path
 
-MODEL = "openai/whisper-large-v3-turbo"
+DEFAULT_MODEL = "openai/whisper-large-v3-turbo"
 
 
 def log(message: str) -> None:
@@ -36,7 +38,9 @@ def main() -> int:
     request_path = Path(sys.argv[1])
     result_path = request_path.with_name("result.json")
     request = json.loads(request_path.read_text(encoding="utf-8"))
-    result: dict = {"ok": False, "model": MODEL, "chunks": [], "text": ""}
+    model = request.get("model") or DEFAULT_MODEL
+    mode = "word" if request.get("timestamps") == "word" else "segment"
+    result: dict = {"ok": False, "model": model, "timestamps": mode, "chunks": [], "text": ""}
     started = time.time()
     try:
         import soundfile as sf
@@ -55,15 +59,22 @@ def main() -> int:
 
             audio = torchaudio.functional.resample(torch.from_numpy(audio), sr, 16000).numpy()
             sr = 16000
+        duration = len(audio) / float(sr)
+        result["audio_seconds"] = round(duration, 3)
         cuda = torch.cuda.is_available()
-        log(f"loading {MODEL} ({'cuda' if cuda else 'cpu'})")
+        log(f"loading {model} ({'cuda' if cuda else 'cpu'}), {duration:.1f} s of audio, {mode} timestamps")
         pipe = pipeline(
             "automatic-speech-recognition",
-            model=MODEL,
+            model=model,
             dtype=torch.float16 if cuda else torch.float32,
             device=0 if cuda else -1,
         )
-        kwargs: dict = {"return_timestamps": "chunk"}
+        # transformers' Whisper pipeline takes return_timestamps=True (segment
+        # timings, long-form sequential decoding past 30 s) or "word".
+        kwargs: dict = {"return_timestamps": "word" if mode == "word" else True}
+        if mode == "word":
+            # word timings come from cross-attention per 30 s window: chunked decoding
+            kwargs.update({"chunk_length_s": 30, "batch_size": 8})
         language = (request.get("language") or "").strip()
         if language:
             kwargs["generate_kwargs"] = {"language": language.lower(), "task": "transcribe"}
@@ -72,8 +83,11 @@ def main() -> int:
         for chunk in heard.get("chunks") or []:
             start, end = chunk.get("timestamp") or (None, None)
             text = (chunk.get("text") or "").strip()
-            if text and start is not None:
-                chunks.append({"start": float(start), "end": float(end if end is not None else start), "text": text})
+            if not text or start is None:
+                continue
+            # Whisper leaves the last chunk open-ended when speech runs to the end
+            end = duration if end is None else end
+            chunks.append({"start": float(start), "end": float(max(end, start)), "text": text})
         result["chunks"] = chunks
         result["text"] = (heard.get("text") or "").strip()
         result["ok"] = True
