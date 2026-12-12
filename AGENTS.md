@@ -84,3 +84,10 @@ the real Whisper / HyperFrames tests run only when `VIDEO_FORGE_SPEECH_WAV` /
 `pyproject.toml`, `src/videoforge/__init__.py` and the top CHANGELOG entry must agree.
 Progress: `STATE.md`. Plan: `PLAN.md`. Policy: `DECISIONS.md`. Ownership:
 `WORKSPACE_OWNERSHIP.md`. Release zips: `git archive` (`reference/` is `export-ignore`).
+
+## Agent contract (all forges)
+
+- Every command accepts `--json` (JSON on stdout; errors are one JSON envelope on stdout, stderr stays empty, exit 2 = usage). `--version` exits 0.
+- ``videoforge.cmd <cmd>`` — `capabilities` is brief by default (full dump behind its flag); `doctor` and `plan "<task>"` exist on every forge.
+- MCP: opt-in MCP bridge `forge_mcp.py`: tools `plan` / `capabilities` / `doctor` / `run`, stdio, never auto-started.
+- Conformance: this repo's `test_agent_contract.py` runs in its suite/CI.
