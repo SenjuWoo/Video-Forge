@@ -45,13 +45,16 @@ class AgentContract(unittest.TestCase):
     @unittest.skipUnless(BRIDGE.is_file(), "this forge ships its own MCP server")
     def test_mcp_bridge_stdio_handshake(self):
         msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                 "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+                 "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                                   "clientInfo": {"name": "t", "version": "0"}}},
                 {"jsonrpc": "2.0", "method": "notifications/initialized"},
                 {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
-                {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "x_capabilities", "arguments": {}}},
+                {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                 "params": {"name": "x_capabilities", "arguments": {}}},
                 {"jsonrpc": "2.0", "id": 4, "method": "no/such"}]
         feed = "".join(json.dumps(m) + "\n" for m in msgs)
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(ROOT / x) for x in PYTHONPATH] + [os.environ.get("PYTHONPATH", "")]))
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+            [str(ROOT / x) for x in PYTHONPATH] + [os.environ.get("PYTHONPATH", "")]))
         r = subprocess.run([sys.executable, str(BRIDGE)], input=feed, capture_output=True, text=True,
                            encoding="utf-8", timeout=240, cwd=ROOT, env=env)
         replies = {m["id"]: m for m in map(json.loads, r.stdout.splitlines())}
@@ -59,11 +62,13 @@ class AgentContract(unittest.TestCase):
         self.assertEqual(init["protocolVersion"], "2025-06-18")
         tid = init["serverInfo"]["name"]
         names = [t["name"] for t in replies[2]["result"]["tools"]]
-        for k in ("plan", "capabilities", "doctor", "run"):  # a richer server may add tools; these four are the contract
+        # a richer server may add tools; these four are the contract
+        for k in ("plan", "capabilities", "doctor", "run"):
             self.assertIn(f"{tid}_{k}", names)
         self.assertIn("error", replies[3])  # wrong prefix is refused, not guessed
         self.assertEqual(replies[4]["error"]["code"], -32601)
-        call = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": f"{tid}_capabilities", "arguments": {}}}
+        call = {"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {"name": f"{tid}_capabilities", "arguments": {}}}
         r = subprocess.run([sys.executable, str(BRIDGE)], input=json.dumps(call) + "\n", capture_output=True,
                            text=True, encoding="utf-8", timeout=240, cwd=ROOT, env=env)
         res = json.loads(r.stdout)["result"]

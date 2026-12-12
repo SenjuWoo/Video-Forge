@@ -88,7 +88,8 @@ def _dispatch(args: argparse.Namespace) -> int:
             _emit({"schema": 1, "version": __version__, "commands": agent.brief(parser),
                    "exit_codes": {"0": "ok", "2": "usage", "3": "input missing", "4": "provider unavailable",
                                   "5": "doctor FAIL", "6": "run failure"},
-                   "next": "videoforge capabilities <command> for its arguments; videoforge plan \"<request>\" to route"})
+                   "next": "videoforge capabilities <command> for its arguments; "
+                           "videoforge plan \"<request>\" to route"})
         return 0
     if command == "doctor":
         return _doctor()

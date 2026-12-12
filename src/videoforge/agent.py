@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import re
 
-_STOP = frozenset("the and for with from into that this then than make want need please some any can how what "
-                  "use using get have has just like also out off one two new all are was not but you your my".split())
+_STOP = frozenset([
+    "the", "and", "for", "with", "from", "into", "that", "this", "then", "than", "make", "want", "need",
+    "please", "some", "any", "can", "how", "what", "use", "using", "get", "have", "has", "just", "like",
+    "also", "out", "off", "one", "two", "new", "all", "are", "was", "not", "but", "you", "your", "my",
+])
 
 
 def _words(text: str) -> set[str]:
@@ -62,7 +65,8 @@ def plan(request: str, parser: argparse.ArgumentParser, prog: str, extra: list[d
          limit: int = 5) -> dict:
     """Rank commands (and optional extra routes such as recipes) against a plain-language request."""
     cands = [{"kind": "command", "id": c["command"], "help": c["help"],
-              "text": c["command"] + " " + c["help"] + " " + " ".join(a["name"] + " " + a["help"] for a in c["arguments"]),
+              "text": (c["command"] + " " + c["help"] + " "
+                       + " ".join(a["name"] + " " + a["help"] for a in c["arguments"])),
               "next": f"{prog} {c['command']} --help"} for c in commands(parser)]
     cands += extra or []
     ranked = sorted(((score(request, c["text"]), i, c) for i, c in enumerate(cands)), key=lambda t: (-t[0], t[1]))

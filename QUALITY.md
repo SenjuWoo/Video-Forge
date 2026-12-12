@@ -4,8 +4,8 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.3.1
-Commit: 78a2ce8
+Version: 0.3.2
+Commit: c37e3dc
 Date: 2026-12-08
 Assessor: Claude Code Opus 5.5 (audit + upgrade session) plus an independent Sonnet verifier (first pass FAIL: 3 defects - installer rollback rename race, burned captions drifting under --start, silent export at 44.1 kHz - all fixed with a regression test each; second verifier pass on 0410c4d PASS, 8 rollbacks clean, captions at source time on reframe/export/MOV/blur/pad; a post-release probe then found --start on sparse-keyframe MPEG-TS writing audio-only output with exit 0, fixed in 0.3.1 with a regression test that fails on the old code)
 Verdict: usable-with-gaps
