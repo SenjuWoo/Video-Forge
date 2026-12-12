@@ -74,6 +74,22 @@ def _caption_args(args: argparse.Namespace) -> dict:
 
 def _dispatch(args: argparse.Namespace) -> int:
     command = args.command
+    if command in ("capabilities", "plan"):
+        from . import agent
+        parser = build_parser()
+        if command == "plan":
+            _emit(agent.plan(" ".join(args.request), parser, "videoforge"))
+        elif args.name:
+            match = [c for c in agent.commands(parser) if c["command"] == args.name]
+            if not match:
+                raise media.UsageError(f"unknown command {args.name!r}", hint="videoforge capabilities")
+            _emit({"schema": 1, "version": __version__, **match[0]})
+        else:
+            _emit({"schema": 1, "version": __version__, "commands": agent.brief(parser),
+                   "exit_codes": {"0": "ok", "2": "usage", "3": "input missing", "4": "provider unavailable",
+                                  "5": "doctor FAIL", "6": "run failure"},
+                   "next": "videoforge capabilities <command> for its arguments; videoforge plan \"<request>\" to route"})
+        return 0
     if command == "doctor":
         return _doctor()
     if command == "providers":
@@ -152,6 +168,14 @@ def build_parser() -> argparse.ArgumentParser:
     for name, text in (("doctor", "provider checks; exit 5 when FFmpeg is missing"),
                        ("providers", "each external tool: version, path and a use line")):
         _json_flag(sub.add_parser(name, help=text))
+
+    p = sub.add_parser("capabilities", help="every command and its arguments, generated from this parser")
+    p.add_argument("name", nargs="?", help="one command: its arguments")
+    _json_flag(p)
+
+    p = sub.add_parser("plan", help="route a plain-language request to the commands that fit")
+    p.add_argument("request", nargs="+", help='what you want, e.g. "vertical short with captions"')
+    _json_flag(p)
 
     p = sub.add_parser("info", help="size, fps, duration, codecs, rotation, SAR, audio facts")
     p.add_argument("src")

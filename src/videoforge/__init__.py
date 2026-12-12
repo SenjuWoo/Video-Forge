@@ -6,4 +6,4 @@ Video-Forge owns finishing a clip for viewers. Providers are detected and called
 never installed or modified by this package.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"
