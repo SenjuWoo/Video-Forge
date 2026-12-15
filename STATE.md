@@ -6,12 +6,17 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.3 on `main`, committed locally and not yet published (PLAN VF-R1).
-  Last published: `v0.3.2`. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.2` @ `c634ca9`: CI green on that SHA, installed runtime =
-  source (`.venv` `.pth` to `src`), doctor PASS. Its release zip was built outside the
-  release path (see dead ends); `v0.3.1` @ `78a2ce8` is the last release fully proven
-  through it.
+- **Version:** 0.3.3, annotated tag `v0.3.3` @ `2d12054`. Public repo
+  https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Last known-good:** `v0.3.3` @ `2d12054` (2026-12-15), released through
+  `docs/RELEASE.md`: `ci` 8/8 (Windows + Ubuntu x 3.11-3.14, Windows legs ran
+  `Install.ps1` under PowerShell 5.1) and `codeql` (python, actions) green on that SHA;
+  open alerts Dependabot 0, code scanning 0, secret scanning 0. Asset
+  `Video-Forge-0.3.3.zip` (sha256 `f6a892e3...51bd6f`, 49 entries, no `reference/`)
+  downloaded back, `sha256sum -c` OK and byte-identical to the local `git archive`.
+  Installed with `Install.ps1` (5.1, PSModulePath cleared) exit 0; PATH `videoforge
+  --version` 0.3.3; `doctor --json` PASS (hyperframes WARNING: not installed
+  machine-wide). Installed runtime = source (`.venv` `.pth` to `src`); no skill copies.
 
 ## Map
 
@@ -60,7 +65,6 @@ folder only.
 
 - Real-network `fetch` last proven at 0.2.0 (argv unit-tested since): PLAN VF-26.
 - Real Whisper and HyperFrames tests not re-run at 0.3.3: PLAN VF-27.
-- Code-scanning results exist only after the first CodeQL run on GitHub (VF-R1).
 
 ## Dead ends / traps
 
@@ -82,4 +86,5 @@ folder only.
 
 ## Next action
 
-Release 0.3.3 (PLAN VF-R1) by `docs/RELEASE.md`. No code work pending.
+None pending in code. Owner-gated re-proofs: PLAN VF-26 (network fetch) and VF-27
+(real Whisper / HyperFrames).
