@@ -1,8 +1,61 @@
 # Changelog
 
-## 0.3.2 - 2026-12-11
+## 0.3.3 — 2026-12-15
 
-AI-first contract: --json accepted on every command, capabilities and plan on every forge, an opt-in stdio MCP bridge (python forge_mcp.py: plan, capabilities, doctor, run), and an agent-contract test in the suite. Gains `capabilities` and `plan`.
+Agent-contract fixes and release hygiene. Existing commands, flags, JSON keys and exit
+codes are kept; everything below is a fix or an addition.
+
+### Fixed
+
+- `plan` ranked itself (and `capabilities`) as the best match for ordinary requests; the
+  meta commands are no longer candidates. Common wording now routes: "subtitles",
+  "transcribe", "srt" to `burn`/`captions`; "vertical", "short", "reel", "tiktok",
+  "normalize" to `export`; "download", "youtube" to `fetch`; "cover", "poster", "still"
+  to `thumbnail`; "html", "animation" to `render`. Each match's `next` is a concrete
+  command line instead of a `--help` pointer.
+- Thirteen arguments had empty help in `capabilities` (every `src`, `reframe --aspect`
+  and `--fit`, `export --preset`, `burn --crf`, `render --quality`, `fetch` outdir).
+- AGENTS.md promised a `capabilities` full-dump flag that did not exist and an empty
+  stderr that the CLI did not deliver; both are now true (below) and tested.
+- `Install.ps1` builds the venv from the base interpreter (`sys._base_executable`), so a
+  `python` on PATH that is another tool's venv is never inherited; the launcher and the
+  installer run Python with `-P`, so the caller's folder cannot shadow the package.
+- The 0.3.2 release zip was not built by this project's release path (it carried
+  `reference/`, a lowercase asset name and a lightweight tag). 0.3.3 is the first
+  release cut through `docs/RELEASE.md`; the 0.3.2 asset stays as published.
+
+### Added
+
+- `capabilities --full`: every command with every argument.
+- Error envelopes carry `fix` and `next` (the exact command to run next:
+  `videoforge capabilities <cmd> --json` after a usage error, `videoforge doctor --json`
+  after a provider or run failure). With `--json` a failure keeps stderr empty; without
+  it the one plain stderr line stays.
+- `doctor` checks that are not PASS carry a `fix` (the provider's install hint; Node now
+  has one).
+- `CLAUDE.md` (`@AGENTS.md`), `docs/RELEASE.md` (the one release path, ending with the
+  install and doctor), a CodeQL workflow, and a Windows CI step that runs `Install.ps1`
+  under Windows PowerShell 5.1.
+- Tests: contract envelope (exit 2, empty stderr, runnable `next`), listing byte ceiling,
+  plan routing table, release-archive contents, public-text guard.
+
+### Changed
+
+- JSON goes out compact when stdout is not a terminal (indented on a terminal).
+- `forge_mcp.py` is linted in CI and the gate; its `full=true` capabilities call uses
+  `capabilities --full`.
+
+## 0.3.2 — 2026-12-11
+
+### Added
+
+- `capabilities` (one line per command) and `capabilities NAME` (one command's
+  arguments), generated from the argument parser.
+- `plan "<request>"`: keyword routing of a plain-language request to commands.
+- `--json` accepted on every command (output was already JSON).
+- `forge_mcp.py`: an opt-in stdio MCP bridge with the tools plan, capabilities, doctor
+  and run; never started automatically.
+- `tests/test_agent_contract.py`: the agent-contract checks, run in the suite and CI.
 
 ## 0.3.1 — 2026-12-08
 
