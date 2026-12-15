@@ -28,6 +28,7 @@ FFMPEG_HINT = "install FFmpeg (winget install Gyan.FFmpeg) or set FFMPEG_EXE (an
 YTDLP_HINT = "winget install yt-dlp.yt-dlp  (or pip install yt-dlp), or set YTDLP_EXE"
 HYPERFRAMES_HINT = "npm install -g hyperframes  (needs Node >= 22.19 and FFmpeg), or set HYPERFRAMES_EXE"
 SPEECH_HINT = "assetforge audio-setup speech"
+NODE_HINT = "winget install OpenJS.NodeJS.LTS (HyperFrames needs Node >= 22.19), or set NODE_EXE"
 
 
 def first_line(argv: list[str], timeout: float = 30) -> str | None:
@@ -149,6 +150,7 @@ def node_provider() -> dict:
         "reason": "" if available else reason,
         "capabilities": ["video.html_render"],
         "use": "HyperFrames' npm entry point runs on Node (videoforge render); no other command needs it",
+        "install_hint": NODE_HINT,
     }
 
 

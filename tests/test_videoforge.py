@@ -281,7 +281,8 @@ class RealRun(unittest.TestCase):
 
     def test_missing_ffprobe_fails_doctor_and_commands(self) -> None:
         with mock.patch.dict(os.environ, {"FFPROBE_EXE": str(self.dir / "no-ffprobe.exe")}):
-            code, payload = _cli("doctor")
+            with mock.patch.object(providers, "PROBES", (providers.ffmpeg_provider,)):
+                code, payload = _cli("doctor")
             self.assertEqual((code, payload["status"]), (5, "FAIL"))
             code, payload = _cli("info", str(self.clip))
             self.assertEqual(code, 4)
@@ -301,22 +302,31 @@ class AtomicOutputTest(unittest.TestCase):
 
 
 class ProvidersTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # one real doctor run (every provider probed, cold yt-dlp included) shared by the shape checks
+        cls.doctor_code, cls.doctor = _cli("doctor", "--json")
+
     def test_registry_shape(self) -> None:
-        items = providers.all_providers()
+        items = self.doctor["providers"]
         self.assertEqual([p["id"] for p in items], ["ffmpeg", "yt-dlp", "node", "whisper-runtime", "hyperframes"])
         for item in items:
-            for key in ("available", "use", "reason", "required", "path", "version"):
+            for key in ("available", "use", "reason", "required", "path", "version", "install_hint"):
                 self.assertIn(key, item)
 
     def test_doctor_report(self) -> None:
-        code, payload = _cli("doctor", "--json")
+        code, payload = self.doctor_code, self.doctor
         self.assertEqual(payload["version"], __version__)
-        ffmpeg_ok = providers.ffmpeg_provider()["available"]
+        ffmpeg_ok = payload["providers"][0]["available"]
         self.assertEqual(code, 0 if ffmpeg_ok else 5)
         self.assertEqual(payload["status"], "PASS" if ffmpeg_ok else "FAIL")
+        for check in payload["checks"]:  # a missing provider names its fix; a present one needs none
+            self.assertEqual("fix" in check, check["status"] != "PASS", check)
 
     def test_set_but_wrong_ffmpeg_is_a_decision(self) -> None:
-        with mock.patch.dict(os.environ, {"FFMPEG_EXE": "Z:/definitely/not/ffmpeg.exe"}):
+        # only the provider under test is probed: the assertion is about FFmpeg alone
+        with mock.patch.dict(os.environ, {"FFMPEG_EXE": "Z:/definitely/not/ffmpeg.exe"}), \
+                mock.patch.object(providers, "PROBES", (providers.ffmpeg_provider,)):
             code, payload = _cli("doctor")
         self.assertEqual((code, payload["status"]), (5, "FAIL"))
         self.assertIn("FFMPEG_EXE is set", payload["checks"][0]["reason"])

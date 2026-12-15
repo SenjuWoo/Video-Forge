@@ -61,17 +61,32 @@ def brief(parser: argparse.ArgumentParser) -> dict[str, str]:
     return {c["command"]: c["help"] for c in commands(parser)}
 
 
+META = ("plan", "capabilities")
+
+
 def plan(request: str, parser: argparse.ArgumentParser, prog: str, extra: list[dict] | None = None,
-         limit: int = 5) -> dict:
-    """Rank commands (and optional extra routes such as recipes) against a plain-language request."""
-    cands = [{"kind": "command", "id": c["command"], "help": c["help"],
-              "text": (c["command"] + " " + c["help"] + " "
-                       + " ".join(a["name"] + " " + a["help"] for a in c["arguments"])),
-              "next": f"{prog} {c['command']} --help"} for c in commands(parser)]
+         limit: int = 5, routes: dict[str, tuple[str, str]] | None = None, skip: tuple[str, ...] = META) -> dict:
+    """Rank commands (and optional extra routes such as recipes) against a plain-language request.
+
+    `routes` maps a command to (synonyms, next): the synonyms join the command's scored text and
+    `next` replaces the generic `--help` pointer with a concrete command line. Commands in `skip`
+    (the meta commands that list or route) are never candidates: they describe, they do not do.
+    """
+    routes = routes or {}
+    cands = []
+    for c in commands(parser):
+        if c["command"] in skip:
+            continue
+        synonyms, next_line = routes.get(c["command"], ("", f"{prog} {c['command']} --help"))
+        cands.append({"kind": "command", "id": c["command"], "help": c["help"],
+                      "text": (c["command"] + " " + c["help"] + " " + synonyms + " "
+                               + " ".join(a["name"] + " " + a["help"] for a in c["arguments"])),
+                      "next": next_line})
     cands += extra or []
     ranked = sorted(((score(request, c["text"]), i, c) for i, c in enumerate(cands)), key=lambda t: (-t[0], t[1]))
     hits = [{k: v for k, v in c.items() if k != "text"} | {"score": s} for s, _, c in ranked if s > 0][:limit]
     return {"ok": True, "request": request, "matches": hits,
-            "next": hits[0]["next"] if hits else f"{prog} capabilities",
-            "note": "keyword routing over this version's commands; read the match's --help before running it"
+            "next": hits[0]["next"] if hits else f"{prog} capabilities --json",
+            "note": f"keyword routing over this version's commands; `{prog} capabilities <id> --json` lists a "
+                    "match's arguments before you run it"
                     + ("" if hits else ". Nothing matched: list every command with capabilities")}

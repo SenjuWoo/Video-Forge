@@ -38,9 +38,78 @@ class AgentContract(unittest.TestCase):
             self.assertNotEqual(r.returncode, 2, f"{args}: usage error\n{r.stdout}\n{r.stderr}")
             json.loads(r.stdout[r.stdout.index("{") if "{" in r.stdout else 0:] or "null")
 
+    def test_capabilities_is_real_and_plan_never_routes_to_itself(self):
+        r = cli("capabilities", "--json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        caps = json.loads(r.stdout)
+        self.assertIn("reframe", caps["commands"])
+        for request in ("make a vertical short with captions", "plan a capabilities listing"):
+            matches = json.loads(cli("plan", request, "--json").stdout)["matches"]
+            self.assertFalse({"plan", "capabilities"} & {m["id"] for m in matches}, matches)
+
     def test_unknown_command_fails_with_usage(self):
         r = cli("no-such-command-xyz")
         self.assertNotEqual(r.returncode, 0)
+
+    def test_usage_error_under_json_is_one_envelope(self):
+        """exit 2, stderr empty, `error` + `fix` + `next`, and `next` names the subcommand and runs."""
+        for args, nxt in ((("reframe", "--json"), "videoforge capabilities reframe --json"),
+                          (("no-such-command-xyz", "--json"), "videoforge capabilities --json"),
+                          (("export", "a.mp4", "b.mp4", "--preset", "myspace", "--json"),
+                           "videoforge capabilities export --json")):
+            r = cli(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertEqual(r.stderr, "", args)
+            doc = json.loads(r.stdout)
+            self.assertEqual(doc["error"]["kind"], "usage")
+            self.assertTrue(doc["fix"])
+            self.assertEqual(doc["next"], nxt)
+            follow = cli(*nxt.split()[1:])
+            self.assertEqual(follow.returncode, 0, follow.stdout)
+
+    def test_failure_without_json_keeps_the_stderr_line(self):
+        r = cli("info", "no-such-clip.mp4")
+        self.assertEqual(r.returncode, 3)
+        self.assertEqual(r.stderr.strip().splitlines(), ["input not found: no-such-clip.mp4"])
+        self.assertEqual(json.loads(r.stdout)["next"], "videoforge capabilities info --json")
+
+    def test_listings_stay_under_8kb_and_compact(self):
+        for args in (("capabilities", "--json"), ("capabilities", "reframe", "--json"), ("doctor", "--json"),
+                     ("providers", "--json"), ("plan", "burn subtitles into my clip", "--json")):
+            r = cli(*args)
+            size = len(r.stdout.encode("utf-8"))
+            self.assertLess(size, 8192, f"{args}: {size} bytes")
+            self.assertEqual(len(r.stdout.strip().splitlines()), 1, f"{args}: JSON is compact off a terminal")
+
+    def test_capabilities_full_lists_every_argument_with_help(self):
+        r = cli("capabilities", "--full", "--json")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        commands = json.loads(r.stdout)["commands"]
+        self.assertGreaterEqual(len(commands), 13)
+        empty = [(c["command"], a["name"]) for c in commands for a in c["arguments"] if not a["help"]]
+        self.assertEqual(empty, [])
+
+    def test_plan_routes_common_requests(self):
+        table = {
+            "make a vertical short with captions": "export",
+            "burn subtitles into my clip": "burn",
+            "transcribe the speech to an srt file": "captions",
+            "download a video from youtube": "fetch",
+            "normalize the volume to -14 lufs": "export",
+            "make a cover image for the video": "thumbnail",
+            "turn my html animation into an mp4": "render",
+            "crop a landscape clip to square": "reframe",
+        }
+        for request, want in table.items():
+            doc = json.loads(cli("plan", request, "--json").stdout)
+            self.assertEqual(doc["matches"][0]["id"], want, (request, doc["matches"]))
+            self.assertTrue(doc["next"].startswith(f"videoforge {want} "), doc["next"])
+
+    def test_help_prints_text_and_exits_zero(self):
+        for args in (("--help",), ("reframe", "--help"), ("capabilities", "--help")):
+            r = cli(*args, timeout=60)
+            self.assertEqual(r.returncode, 0, args)
+            self.assertIn("usage:", r.stdout)
 
     @unittest.skipUnless(BRIDGE.is_file(), "this forge ships its own MCP server")
     def test_mcp_bridge_stdio_handshake(self):
