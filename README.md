@@ -86,6 +86,8 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 
 | Command | What it does |
 | --- | --- |
+| `videoforge plan "<task>" --json` | Rank the commands that fit a plain-language request, each with a concrete next command |
+| `videoforge capabilities [NAME] [--full] --json` | Every command (one line each), one command's arguments, or everything |
 | `videoforge doctor --json` | Provider checks by cause; exit 5 when the required FFmpeg/ffprobe is missing |
 | `videoforge providers --json` | Each external tool: version, path, and a `use` line |
 | `videoforge info SRC --json` | Stored and displayed size, rotation, SAR, fps, duration, codecs, audio |
@@ -102,8 +104,13 @@ Times are seconds or `[hh:]mm:ss[.ms]`. `--crf` (default 18) sets x264 quality o
 
 ## Contract
 
-- One JSON document on stdout per command, usage errors included. A failure prints
-  `{"error": {"message", "code", "kind", "hint"?}}` on stdout and the plain line on stderr.
+- One JSON document on stdout per command, usage errors included (compact when piped).
+  A failure prints `{"error": {"message", "code", "kind", "hint"?}, "fix", "next"}` on
+  stdout, `next` being the exact command to run next; the plain line also goes to stderr
+  unless `--json` was given.
+- Agents start with `videoforge plan "<task>" --json` and `videoforge capabilities --json`;
+  the full agent runbook is [`AGENTS.md`](AGENTS.md), the release path
+  [`docs/RELEASE.md`](docs/RELEASE.md).
 - Exit codes: `0` ok, `2` usage, `3` input missing, `4` provider unavailable,
   `5` doctor FAIL, `6` run failure.
 - FFmpeg-command output is H.264 yuv420p MP4 (or MOV) with `+faststart` (plays in browsers and
@@ -138,7 +145,7 @@ is probed, and a wrong path makes the provider unavailable. See
 
 ## Status
 
-All eleven commands are implemented and verified against generated clips (including rotated,
+All eleven media and provider commands are implemented and verified against generated clips (including rotated,
 anamorphic, silent and audio-only sources), a real 49-second spoken clip (segment and word timings),
 a real HTML-composition render, and a real URL fetch (end to end at 0.2.0; the hardened yt-dlp
 argument list is unit-tested). CI runs on

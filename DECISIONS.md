@@ -2,6 +2,27 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-15 — 0.3.3
+
+- **`--json` keeps stderr empty on failure.** The fleet contract wants one envelope and
+  nothing else when an agent asked for JSON; the plain stderr line (AssetForge's
+  behaviour) stays for calls without `--json`. The envelope gains `fix` and `next`;
+  `error.hint` keeps its meaning.
+- **Compact JSON off a terminal**, indented on one: agents get small documents, people
+  get readable ones. Listings stay under 8 KB by default (tested); `capabilities --full`
+  is the everything view.
+- **`plan` routes, it does not describe.** `plan` and `capabilities` are never candidates;
+  per-command synonyms and the concrete next line live in `cli.ROUTES` beside the parser.
+- **One release path: `docs/RELEASE.md`.** The 0.3.2 asset was built outside it
+  (carried `reference/`, lowercase name, lightweight tag). It is left as published (its
+  hash stays valid; the gallery is MIT and harmless); 0.3.3 is cut through the path.
+- **Venvs come from the base interpreter** (`sys._base_executable`), and the launchers
+  run Python with `-P`.
+- Assumptions carried from the 0.3.0 plan: this machine's FFmpeg 9.1 is the reference and
+  CI's FFmpeg may differ in loudness decimals, so tests assert tolerances; platform shapes
+  are Shorts/Reels/TikTok 1080×1920, YouTube 1920×1080, Instagram feed 1080×1350 (4:5),
+  -14 LUFS integrated, -1.5 dBTP.
+
 ## 2026-12-08 — 0.3.0
 
 - **Geometry comes from the decoded frame, not the probe.** Crop/pad/blur are
