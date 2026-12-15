@@ -52,7 +52,7 @@ if ($Rollback) {
     if (Test-Path -LiteralPath $venv) { Rename-WithRetry $venv '.venv.swap' }
     Rename-WithRetry $previous '.venv'
     if (Test-Path -LiteralPath $swap) { Rename-WithRetry $swap '.venv.prev' }
-    & (Join-Path $venv 'Scripts\python.exe') -m videoforge --version
+    & (Join-Path $venv 'Scripts\python.exe') -P -m videoforge --version
     if ($LASTEXITCODE -ne 0) { throw "rolled-back environment failed its self-check" }
     Write-Host "rolled back (the replaced environment is now .venv.prev; run -Rollback again to undo)"
     exit 0
@@ -77,6 +77,12 @@ if ($env:VIDEOFORGE_PYTHON) {
 }
 if (-not $python) { throw "Python 3.11+ not found (install it, e.g. winget install Python.Python.3.14, or set VIDEOFORGE_PYTHON)" }
 
+# Build the venv from the base interpreter: a `python` on PATH can be another tool's private
+# venv, and a venv made from a venv inherits that tool's interpreter.
+# (Windows PowerShell 5.1 strips inner double quotes from native arguments: single quotes inside.)
+$base = & $python @prefix -c "import sys; print(getattr(sys, '_base_executable', sys.executable))"
+if ($LASTEXITCODE -eq 0 -and $base -and (Test-Path -LiteralPath $base.Trim())) { $python = $base.Trim(); $prefix = @() }
+
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 & $python @prefix -m venv $stage
 if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
@@ -87,7 +93,7 @@ $srcPath = Join-Path $Root 'src'
 # UTF-8 without BOM: Python reads .pth files as UTF-8, and a non-ASCII root must survive
 [System.IO.File]::WriteAllText((Join-Path $sitePackages.Trim() 'videoforge-src.pth'), "$srcPath`n", (New-Object System.Text.UTF8Encoding $false))
 
-& $stagePython -m videoforge --version
+& $stagePython -P -m videoforge --version
 if ($LASTEXITCODE -ne 0) {
     Remove-Item -LiteralPath $stage -Recurse -Force
     throw "staged environment failed its self-check; previous .venv untouched"
@@ -98,5 +104,10 @@ if (Test-Path -LiteralPath $venv) {
     Rename-WithRetry $venv '.venv.prev'
 }
 Rename-WithRetry $stage '.venv'
-& (Join-Path $venv 'Scripts\python.exe') -m videoforge doctor --json | Select-Object -First 5
+$doctorJson = & (Join-Path $venv 'Scripts\python.exe') -P -m videoforge doctor --json | Out-String
+try {
+    $report = $doctorJson | ConvertFrom-Json
+    foreach ($check in $report.checks) { Write-Host ("  {0,-8} {1} {2}" -f $check.status, $check.id, $check.reason) }
+    Write-Host "doctor: $($report.status) $($report.version)"
+} catch { Write-Host $doctorJson }
 Write-Host "installed: .\videoforge.cmd doctor --json"
