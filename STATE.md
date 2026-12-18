@@ -6,20 +6,16 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.5, annotated tag `v0.3.5` @ `94574a1`. Public repo
-  https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.5` @ `94574a1` (2026-12-18; `a4f4a60`, the AGENTS.md
-  learning-loop rule, + the quality record), released through `docs/RELEASE.md`: `ci`
-  8/8 (run 50405646583) and `codeql` (run 50405646470) green on that SHA; open alerts
-  Dependabot 0, code scanning 0, secret scanning 0. Asset `Video-Forge-0.3.5.zip`
-  (sha256 `df55c4a6...6c9a94`, 50 entries, no `reference/`) downloaded back,
-  `sha256sum -c` OK and byte-identical to the local `git archive`. Local gate before the
-  push: `tests.test_repo` + `tests.test_agent_contract` 16 OK, `check_versions`, ruff
-  clean (the full suite ran in CI only). Installed with `Install.ps1` (5.1,
-  PSModulePath cleared) exit 0; PATH `videoforge --version` 0.3.5; `doctor --json` PASS
-  (hyperframes WARNING: not installed machine-wide). Installed runtime = source (`.venv`
-  `.pth` to `src`); no skill copies. Rollback `v0.3.4`.
-  Update watch: 0 pending, 0 unknown (5 current, 3 manual).
+- **Version:** 0.3.6 (HyperFrames 0.10.49 re-proven, prompt gallery re-vendored at
+  `dcceee1701`). Release in progress through `docs/RELEASE.md`; evidence lands here
+  when it finishes. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Last known-good:** `v0.3.5` @ `94574a1` (2026-12-18): `ci` 8/8 and `codeql` green
+  on that SHA, asset `Video-Forge-0.3.5.zip` downloaded back and hash-verified,
+  installed with `Install.ps1`, doctor PASS. Local gate for 0.3.6 @ `26c9bed`: full
+  suite 72 OK (1 env-gated skip: real Whisper; `HyperframesRealTest` ran on 0.10.49),
+  `check_versions` 0.3.6, ruff clean, `Install.ps1` (5.1) exit 0, PATH `videoforge
+  --version` 0.3.6, doctor PASS (hyperframes WARNING: not installed machine-wide).
+  Installed runtime = source (`.venv` `.pth` to `src`); no skill copies. Rollback `v0.3.5`.
 
 ## Map
 
@@ -57,12 +53,12 @@ release   docs/RELEASE.md
 Logs: none kept; every command prints one JSON document; `VIDEOFORGE_DEBUG=1` adds a
 traceback to an `internal_error`.
 
-## Machine facts (2026-12-17)
+## Machine facts (2026-12-18)
 
 FFmpeg 9.1 full build (libass present), yt-dlp 2026.12.06 (winget machine tool; the
 2026.12.12 proof used the official release exe through `YTDLP_EXE`), Node v26,
 Python 3.14. The AssetForge speech runtime is AssetForge's (it may be rebuilt there at
-any time). HyperFrames is not installed machine-wide; 0.10.46 was installed in a
+any time). HyperFrames is not installed machine-wide; 0.10.49 was installed in a
 scratch folder only (headless Chrome already in its user cache).
 
 ## Pins
@@ -74,8 +70,8 @@ watch (`upstream_watch.py validate .`).
 ## Open limits
 
 - Real Whisper captions not re-run since 0.3.1: PLAN VF-27. (Real-network `fetch` and
-  a HyperFrames render were re-proven 2026-12-17 on yt-dlp 2026.12.12 and
-  HyperFrames 0.10.46.)
+  a HyperFrames render were re-proven on yt-dlp 2026.12.12 (2026-12-17) and
+  HyperFrames 0.10.49 (2026-12-18).)
 
 ## Dead ends / traps
 
