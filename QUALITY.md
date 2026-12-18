@@ -4,10 +4,10 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.3.4
-Commit: 63c3b96
-Date: 2026-12-17
-Assessor: Claude Code Opus 5.5 (owner session, dependency-update release); 0.3.4 changes pins and records only, no runtime code
+Version: 0.3.5
+Commit: a4f4a60
+Date: 2026-12-18
+Assessor: Claude Code Opus 5.5 (owner session, agent-guidance release); 0.3.5 changes AGENTS.md and a repository test only, no runtime code: `tests.test_repo` + `tests.test_agent_contract` 16 OK, `check_versions` 0.3.5, ruff 0.17.8 clean; the full suite runs in CI. Scores carry the 0.3.4 evidence below
 Verdict: usable-with-gaps
 Bar: a stranger-ready editorial finishing CLI for agents: correct framing on real-world sources (phone rotation, anamorphic), honest platform loudness, readable captions, a contract that never breaks (JSON on every path, a runnable next command on every error), CI green on the tagged SHA, a hash-verified release zip built by the release path
 
