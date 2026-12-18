@@ -6,18 +6,19 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.5 (agent guidance: the learning-loop rule in `AGENTS.md`), release
-  `v0.3.5` in progress; previous tag `v0.3.4` @ `bd5450e`. Public repo
+- **Version:** 0.3.5, annotated tag `v0.3.5` @ `94574a1`. Public repo
   https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.4` @ `bd5450e` (2026-12-17; `63c3b96` + the quality
-  record), released through `docs/RELEASE.md`: `ci` 8/8 (Windows + Ubuntu x 3.11-3.14,
-  Windows legs ran `Install.ps1` under PowerShell 5.1) and `codeql` green on that SHA;
-  open alerts Dependabot 0, code scanning 0, secret scanning 0. Asset
-  `Video-Forge-0.3.4.zip` (sha256 `c72bf13d...41a80e`, 50 entries, no `reference/`)
-  downloaded back, `sha256sum -c` OK and byte-identical to the local `git archive`.
-  Installed from the tag with `Install.ps1` (5.1, PSModulePath cleared) exit 0; PATH
-  `videoforge --version` 0.3.4; `doctor --json` PASS (hyperframes WARNING: not installed
-  machine-wide). Installed runtime = source (`.venv` `.pth` to `src`); no skill copies.
+- **Last known-good:** `v0.3.5` @ `94574a1` (2026-12-18; `a4f4a60`, the AGENTS.md
+  learning-loop rule, + the quality record), released through `docs/RELEASE.md`: `ci`
+  8/8 (run 50405646583) and `codeql` (run 50405646470) green on that SHA; open alerts
+  Dependabot 0, code scanning 0, secret scanning 0. Asset `Video-Forge-0.3.5.zip`
+  (sha256 `df55c4a6...6c9a94`, 50 entries, no `reference/`) downloaded back,
+  `sha256sum -c` OK and byte-identical to the local `git archive`. Local gate before the
+  push: `tests.test_repo` + `tests.test_agent_contract` 16 OK, `check_versions`, ruff
+  clean (the full suite ran in CI only). Installed with `Install.ps1` (5.1,
+  PSModulePath cleared) exit 0; PATH `videoforge --version` 0.3.5; `doctor --json` PASS
+  (hyperframes WARNING: not installed machine-wide). Installed runtime = source (`.venv`
+  `.pth` to `src`); no skill copies. Rollback `v0.3.4`.
   Update watch: 0 pending, 0 unknown (5 current, 3 manual).
 
 ## Map
