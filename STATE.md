@@ -6,16 +6,21 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.6 (HyperFrames 0.10.49 re-proven, prompt gallery re-vendored at
-  `dcceee1701`). Release in progress through `docs/RELEASE.md`; evidence lands here
-  when it finishes. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.5` @ `94574a1` (2026-12-18): `ci` 8/8 and `codeql` green
-  on that SHA, asset `Video-Forge-0.3.5.zip` downloaded back and hash-verified,
-  installed with `Install.ps1`, doctor PASS. Local gate for 0.3.6 @ `26c9bed`: full
-  suite 72 OK (1 env-gated skip: real Whisper; `HyperframesRealTest` ran on 0.10.49),
-  `check_versions` 0.3.6, ruff clean, `Install.ps1` (5.1) exit 0, PATH `videoforge
-  --version` 0.3.6, doctor PASS (hyperframes WARNING: not installed machine-wide).
-  Installed runtime = source (`.venv` `.pth` to `src`); no skill copies. Rollback `v0.3.5`.
+- **Version:** 0.3.6, annotated tag `v0.3.6` @ `4e57721`. Public repo
+  https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Last known-good:** `v0.3.6` @ `4e57721` (2026-12-18; `26c9bed`, HyperFrames 0.10.49
+  re-proven and the prompt gallery re-vendored at `dcceee1701`, + the quality record),
+  released through `docs/RELEASE.md`: `ci` 8/8 (run 50413767849) and `codeql` (run
+  50413767870) green on that SHA; open alerts Dependabot 0, code scanning 0, secret
+  scanning 0. Asset `Video-Forge-0.3.6.zip` (sha256 `1d74e768...88ae1ce`, 50 entries,
+  no `reference/`) downloaded back, `sha256sum -c` OK and byte-identical to the local
+  `git archive`. Local gate @ `26c9bed`: full suite 72 OK (1 env-gated skip: real
+  Whisper; `HyperframesRealTest` ran on 0.10.49), `check_versions`, ruff clean.
+  Installed from the tag with `Install.ps1` (5.1, PSModulePath cleared) exit 0; PATH
+  `videoforge --version` 0.3.6; `doctor --json` PASS (hyperframes WARNING: not
+  installed machine-wide). Installed runtime = source (`.venv` `.pth` to `src`); no
+  skill copies. Rollback `v0.3.5`.
+  Update watch: 0 pending after this release (hyperframes 0.10.49, gallery `dcceee1701`).
 
 ## Map
 
