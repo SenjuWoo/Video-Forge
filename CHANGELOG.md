@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.6 — 2026-12-18
+
+Dependency pins brought up to date, each proven. Commands, flags, JSON keys and exit
+codes are unchanged.
+
+### Changed
+
+- HyperFrames re-proven on 0.10.49 (was 0.10.46): `render --quality draft` of a
+  hand-written composition and the gated `HyperframesRealTest` pass. Release notes
+  0.10.47–0.10.49 list no change to `render --output --quality`, the `bin/hyperframes.mjs`
+  entry or the Node >= 22.19 floor. HyperFrames stays an optional provider that this
+  forge never installs.
+- The prompt gallery (main only, not in release zips) is re-vendored at upstream
+  `dcceee1701`: the one upstream change is a new README section; the 707-file tree
+  matches upstream byte for byte.
+
 ## 0.3.5 — 2026-12-18
 
 Agent guidance only. Commands, flags, JSON keys and exit codes are unchanged.
