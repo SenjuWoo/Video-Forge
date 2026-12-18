@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "owner": "video-forge",
+  "upstreams": [
+    {
+      "id": "hyperframes",
+      "kind": "npm",
+      "source": "hyperframes",
+      "tested": "0.10.25",
+      "adopt": "docs/UPSTREAM-EVALUATIONS.md",
+      "note": "Optional render provider; re-proven on 0.10.25, not installed by this forge."
+    },
+    {
+      "id": "yt-dlp",
+      "kind": "github-release",
+      "source": "yt-dlp/yt-dlp",
+      "tested": "2026.11.23",
+      "adopt": "docs/UPSTREAM-EVALUATIONS.md",
+      "note": "Optional fetch provider; fetch proven end to end on this version."
+    },
+    {
+      "id": "ffmpeg",
+      "kind": "manual",
+      "source": "https://ffmpeg.org",
+      "tested": "9.1",
+      "adopt": "DECISIONS.md",
+      "note": "Reference full build with libass; version shows in videoforge doctor --json."
+    },
+    {
+      "id": "nodejs",
+      "kind": "manual",
+      "source": "https://nodejs.org",
+      "tested": "22.19",
+      "adopt": "README.md",
+      "note": "Minimum Node for HyperFrames (range pin); STATE.md records v26 as the authoring runtime."
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "kind": "manual",
+      "source": "https://huggingface.co/openai/whisper-large-v3-turbo",
+      "tested": "large-v3-turbo",
+      "adopt": "src/videoforge/captions.py",
+      "note": "Model runs inside AssetForge's audio-speech runtime; the version shows in that runtime."
+    },
+    {
+      "id": "ruff",
+      "kind": "pypi",
+      "source": "ruff",
+      "tested": "0.17.6",
+      "adopt": ".github/workflows/ci.yml",
+      "note": "Lint pin used by CI."
+    },
+    {
+      "id": "awesome-opus5-5-videos",
+      "kind": "github-commit",
+      "source": "yihui-dev/awesome-opus5-5-videos",
+      "tested": "cb7d3c3",
+      "adopt": "docs/UPSTREAM-EVALUATIONS.md",
+      "note": "Vendored prompt gallery under reference/; the recorded sha no longer resolves upstream, so re-vendor from the current HEAD and update the pin."
+    }
+  ]
+}
