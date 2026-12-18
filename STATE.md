@@ -6,7 +6,8 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.4, annotated tag `v0.3.4` @ `bd5450e`. Public repo
+- **Version:** 0.3.5 (agent guidance: the learning-loop rule in `AGENTS.md`), release
+  `v0.3.5` in progress; previous tag `v0.3.4` @ `bd5450e`. Public repo
   https://github.com/SenjuWoo/Video-Forge (MIT).
 - **Last known-good:** `v0.3.4` @ `bd5450e` (2026-12-17; `63c3b96` + the quality
   record), released through `docs/RELEASE.md`: `ci` 8/8 (Windows + Ubuntu x 3.11-3.14,

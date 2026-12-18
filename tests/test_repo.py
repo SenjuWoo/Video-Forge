@@ -29,6 +29,8 @@ NOT_SHIPPED = {
     "reference/opus5-5-videos/": "the same gallery",
     "dist/": "local, git-ignored release build folder",
     "dist/SHA256SUMS": "release asset written next to the zip",
+    "lesson-inbox/": "the owner's local lesson inbox, git-ignored",
+    "lesson.py": "the agent bundle's lesson tool, not a file of this forge",
 }
 PATH_TOKEN = re.compile(r"(?<![\w./-])((?:[\w-][\w.-]*/)+(?:[\w-][\w.-]*)?|[\w-][\w.-]*\."
                         r"(?:md|py|ps1|cmd|json|toml|yml|gif|mp4|png|html))(?![\w/-])")

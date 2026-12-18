@@ -74,6 +74,13 @@ folder it finds. Write the composition's `index.html` by hand; recipes are in
 
 ## Changing the code
 
+Read `lesson-inbox/` before working and take each lesson on its merits: reproduce a
+defect with a test and fix it, apply anything else that holds, then close it with
+`lesson.py done <file> --into <where>` (or `--into "rejected: <reason>"`). Anything
+learned about another owner's tool, forge or skill that the next agent should not have
+to rediscover goes to that owner through the bundle's `lesson.py drop <owner>`; a defect
+is one case, not the scope.
+
 ```text
 python -m unittest discover -s tests
 python scripts/check_versions.py

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.5 — 2026-12-18
+
+Agent guidance only. Commands, flags, JSON keys and exit codes are unchanged.
+
+### Changed
+
+- `AGENTS.md` gains the learning-loop rule: read `lesson-inbox/` before working and take
+  each lesson on its merits, and hand anything learned about another owner's tool, forge
+  or skill that the next agent should not have to rediscover to that owner through the
+  bundle's lesson tool.
+- `tests/test_repo.py` lists the inbox and the bundle's lesson tool as names the docs use
+  for things that are not files of this release.
+
 ## 0.3.4 — 2026-12-17
 
 Dependency pins brought up to date, each proven by a real run. Commands, flags, JSON
