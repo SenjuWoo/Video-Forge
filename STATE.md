@@ -43,7 +43,7 @@ reference/opus5-5-videos/      MIT prompt gallery for render compositions (main 
 ```text
 gate      python -m unittest discover -s tests          (counts: see its output)
 versions  python scripts/check_versions.py
-lint      uvx ruff@0.17.6 check src tests scripts forge_mcp.py      (CI pins the same)
+lint      uvx ruff@0.17.8 check src tests scripts forge_mcp.py      (CI pins the same)
 install   powershell.exe -NoProfile -ExecutionPolicy Bypass -File Install.ps1   [-Rollback | -Uninstall]
 doctor    videoforge doctor --json
 real Whisper   set VIDEO_FORGE_SPEECH_WAV=<spoken clip>  (CaptionsRealTest)
@@ -54,17 +54,25 @@ release   docs/RELEASE.md
 Logs: none kept; every command prints one JSON document; `VIDEOFORGE_DEBUG=1` adds a
 traceback to an `internal_error`.
 
-## Machine facts (2026-12-15)
+## Machine facts (2026-12-17)
 
-FFmpeg 9.1 full build (libass present), yt-dlp (winget), Node v26, Python 3.14. The
-AssetForge speech runtime is AssetForge's (it may be rebuilt there at any time).
-HyperFrames is not installed machine-wide; 0.10.25 was smoke-installed in a scratch
-folder only.
+FFmpeg 9.1 full build (libass present), yt-dlp 2026.12.06 (winget machine tool; the
+2026.12.12 proof used the official release exe through `YTDLP_EXE`), Node v26,
+Python 3.14. The AssetForge speech runtime is AssetForge's (it may be rebuilt there at
+any time). HyperFrames is not installed machine-wide; 0.10.46 was installed in a
+scratch folder only (headless Chrome already in its user cache).
+
+## Pins
+
+`upstreams.json` declares every external dependency and the version last proven here;
+the evidence per pin is in `docs/UPSTREAM-EVALUATIONS.md`. Check it with the update
+watch (`upstream_watch.py validate .`).
 
 ## Open limits
 
-- Real-network `fetch` last proven at 0.2.0 (argv unit-tested since): PLAN VF-26.
-- Real Whisper and HyperFrames tests not re-run at 0.3.3: PLAN VF-27.
+- Real Whisper captions not re-run since 0.3.1: PLAN VF-27. (Real-network `fetch` and
+  a HyperFrames render were re-proven 2026-12-17 on yt-dlp 2026.12.12 and
+  HyperFrames 0.10.46.)
 
 ## Dead ends / traps
 
@@ -86,5 +94,5 @@ folder only.
 
 ## Next action
 
-None pending in code. Owner-gated re-proofs: PLAN VF-26 (network fetch) and VF-27
-(real Whisper / HyperFrames).
+None pending in code. Owner-gated re-proof: PLAN VF-27 (real Whisper captions on
+AssetForge's speech runtime).

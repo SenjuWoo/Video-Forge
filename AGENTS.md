@@ -77,7 +77,7 @@ folder it finds. Write the composition's `index.html` by hand; recipes are in
 ```text
 python -m unittest discover -s tests
 python scripts/check_versions.py
-uvx ruff@0.17.6 check src tests scripts forge_mcp.py
+uvx ruff@0.17.8 check src tests scripts forge_mcp.py
 ```
 
 Tests make clips with FFmpeg's lavfi sources and skip without FFmpeg; the real Whisper /

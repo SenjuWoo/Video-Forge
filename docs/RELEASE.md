@@ -15,7 +15,7 @@ tag, never `--clobber` a published asset.
    ```text
    python -m unittest discover -s tests
    python scripts/check_versions.py
-   uvx ruff@0.17.6 check src tests scripts forge_mcp.py
+   uvx ruff@0.17.8 check src tests scripts forge_mcp.py
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File Install.ps1
    videoforge doctor --json
    ```

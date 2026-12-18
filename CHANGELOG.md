@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.4 — 2026-12-17
+
+Dependency pins brought up to date, each proven by a real run. Commands, flags, JSON
+keys and exit codes are unchanged.
+
+### Changed
+
+- CI lints with ruff 0.17.8 (was 0.17.6); `AGENTS.md`, `docs/RELEASE.md` and `STATE.md`
+  name the same pin.
+- HyperFrames re-proven on 0.10.46 (was 0.10.25): `render --quality draft` of a
+  hand-written composition and the gated `HyperframesRealTest` pass. HyperFrames stays
+  an optional provider that this forge never installs.
+- yt-dlp re-proven on 2026.12.12 (was 2026.11.23): a real `fetch` of a small CC0 clip
+  downloads and probes. yt-dlp stays optional.
+- `upstreams.json` declares the external dependencies and their tested versions; the
+  prompt gallery pin is corrected to the upstream commit the vendored copy matches
+  byte for byte (`92aee2f586`; the earlier `cb7d3c3` does not resolve upstream).
+
 ## 0.3.3 — 2026-12-15
 
 Agent-contract fixes and release hygiene. Existing commands, flags, JSON keys and exit

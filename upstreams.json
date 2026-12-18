@@ -6,17 +6,17 @@
       "id": "hyperframes",
       "kind": "npm",
       "source": "hyperframes",
-      "tested": "0.10.25",
+      "tested": "0.10.46",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Optional render provider; re-proven on 0.10.25, not installed by this forge."
+      "note": "Optional render provider; re-proven on 0.10.46 (scratch install, videoforge render --quality draft and HyperframesRealTest), not installed by this forge."
     },
     {
       "id": "yt-dlp",
       "kind": "github-release",
       "source": "yt-dlp/yt-dlp",
-      "tested": "2026.11.23",
+      "tested": "2026.12.12",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Optional fetch provider; fetch proven end to end on this version."
+      "note": "Optional fetch provider; fetch proven end to end on 2026.12.12 (official release exe, checksum verified, via YTDLP_EXE)."
     },
     {
       "id": "ffmpeg",
@@ -46,17 +46,17 @@
       "id": "ruff",
       "kind": "pypi",
       "source": "ruff",
-      "tested": "0.17.6",
+      "tested": "0.17.8",
       "adopt": ".github/workflows/ci.yml",
-      "note": "Lint pin used by CI."
+      "note": "Lint pin used by CI; AGENTS.md, STATE.md and docs/RELEASE.md name the same version."
     },
     {
       "id": "awesome-opus5-5-videos",
       "kind": "github-commit",
       "source": "yihui-dev/awesome-opus5-5-videos",
-      "tested": "cb7d3c3",
+      "tested": "92aee2f586ac0715cb3cbcb6384834f98a33383d",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Vendored prompt gallery under reference/; the recorded sha no longer resolves upstream, so re-vendor from the current HEAD and update the pin."
+      "note": "Vendored prompt gallery under reference/ (main only). The vendored tree is byte-identical to upstream main at this commit (the older record cb7d3c3 does not resolve upstream). Re-vendor when main moves."
     }
   ]
 }

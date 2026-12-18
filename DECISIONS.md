@@ -2,6 +2,18 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-17 — 0.3.4
+
+- **External dependencies are declared in `upstreams.json`** and each pin moves only
+  with a run that proves it (the evidence goes to `docs/UPSTREAM-EVALUATIONS.md`).
+  This pass: ruff 0.17.8 (CI and every documented lint command), HyperFrames 0.10.46
+  and yt-dlp 2026.12.12 re-proven by real runs; both stay optional providers this forge
+  never installs.
+- **The vendored prompt gallery is pinned to upstream main `92aee2f586`.** The commit
+  recorded at vendoring (`cb7d3c3`, entry of 2026-12-05 below) does not resolve
+  upstream; the vendored tree is byte-identical to `92aee2f586`, so no files changed.
+  The gallery stays a snapshot: when upstream main moves, re-vendor and move the pin.
+
 ## 2026-12-15 — 0.3.3
 
 - **`--json` keeps stderr empty on failure.** The fleet contract wants one envelope and
