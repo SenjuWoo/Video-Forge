@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import getpass
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -102,6 +103,20 @@ class AgentDocsTest(unittest.TestCase):
         used = set(re.findall(r"\bvideoforge ([a-z][a-z-]*)", text))
         self.assertTrue(used)
         self.assertEqual(sorted(used - known), [])
+
+
+class JsonContractsTest(unittest.TestCase):
+    """The agent bundle's tools read these files; nothing in this package does, so a broken one shows nowhere else."""
+
+    def test_every_tracked_json_file_parses(self) -> None:
+        names = {"uabs-companion.json", "upstreams.json"}  # also checked where there is no Git
+        if _in_git():
+            tracked = set(filter(None, _git("ls-files", "-z", "*.json").stdout.decode("utf-8").split("\0")))
+            self.assertLessEqual(names, tracked)
+            names = tracked
+        for name in sorted(names):
+            with self.subTest(file=name):
+                self.assertIsInstance(json.loads((ROOT / name).read_text(encoding="utf-8-sig")), (dict, list))
 
 
 @unittest.skipUnless(_in_git(), "needs a Git checkout")

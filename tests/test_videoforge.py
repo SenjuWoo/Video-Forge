@@ -496,6 +496,31 @@ class PureMathTest(unittest.TestCase):
         big = {"display_width": 3840, "display_height": 2160}
         self.assertEqual(media._preset_size(big, media.PLATFORM_PRESETS["shorts"], "crop"), (1080, 1920))
 
+    def test_documented_sizes(self) -> None:
+        # the public sizes; the real runs above prove that a chosen size reaches the file
+        self.assertEqual(media.ASPECT_SIZES,
+                         {"9:16": (1080, 1920), "16:9": (1920, 1080), "1:1": (1080, 1080), "4:5": (1080, 1350)})
+        small = {"display_width": 640, "display_height": 360}
+        self.assertEqual({name: media._preset_size(small, spec, spec["fit"])
+                          for name, spec in media.PLATFORM_PRESETS.items()},
+                         {"shorts": (1080, 1920), "reels": (1080, 1920), "tiktok": (1080, 1920),
+                          "youtube": (1920, 1080), "instagram-feed": (1080, 1350)})
+
+    def test_aac_bitrate_follows_the_channel_count(self) -> None:
+        seen = []
+
+        def fake_run(cmd, **_):
+            seen.append(cmd[cmd.index("-b:a") + 1])
+            Path(cmd[-1]).write_bytes(b"x")
+            return mock.Mock(stderr="")
+
+        meta = {"video_stream": 0, "audio": True, "audio_stream": 1, "hdr": None}
+        with (tempfile.TemporaryDirectory() as tmp, mock.patch.object(media, "_run_proc", fake_run),
+              mock.patch.object(media, "_has_video", return_value=True)):
+            for channels in (1, 2, 6, 8):
+                media._encode("ffmpeg", Path("in.mp4"), Path(tmp) / "out.mp4", {**meta, "channels": channels}, "null")
+        self.assertEqual(seen, ["192k", "384k", "512k", "512k"])
+
     def test_two_pass_loudnorm_args(self) -> None:
         m = {"input_i": -21.5, "input_tp": -9.0, "input_lra": 14.2, "input_thresh": -32.0, "target_offset": 0.3}
         af, lra = media._loudnorm_two_pass(-14.0, m)
