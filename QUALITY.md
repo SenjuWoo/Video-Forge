@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.4.0
-Commit: bb2a07342a84
+Commit: fc14843add69
 Date: 2026-12-22
 Assessor: claude-opus-5-6, fresh-agent pass: real clips built with FFmpeg (HLG, PQ, 4K, held, black, 15-in-30 and 24-in-60 fps, sparse-keyframe TS) run through the changed commands
 Verdict: usable-with-gaps
