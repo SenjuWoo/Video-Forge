@@ -6,9 +6,10 @@
       "id": "hyperframes",
       "kind": "npm",
       "source": "hyperframes",
-      "tested": "0.10.49",
+      "tested": "0.10.63",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Optional render provider; re-proven on 0.10.49 (scratch install, videoforge render --quality draft and HyperframesRealTest), not installed by this forge."
+      "note": "Optional render provider, a floor: upstream releases several times a day and this forge installs none. 0.10.63 proven (scratch install, videoforge render --quality draft and HyperframesRealTest).",
+      "range": true
     },
     {
       "id": "yt-dlp",
@@ -56,7 +57,9 @@
       "source": "yihui-dev/awesome-opus5-5-videos",
       "tested": "dcceee1701cd544a9a73b7d381543a73806d2c69",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Vendored prompt gallery under reference/ (main only). The vendored tree is byte-identical to upstream main at this commit (707 files; the older record cb7d3c3 does not resolve upstream). Re-vendor when main moves."
+      "note": "Vendored prompt gallery under reference/ (main only). The vendored tree is byte-identical to upstream main at this commit (707 files; the older record cb7d3c3 does not resolve upstream). Re-vendor when main moves.",
+      "hold": "the newer commits add advertising images and README links only; no prompt or data change",
+      "hold_at": "e6b86de9ec65d39bf8b48c6990d78288797cbbae"
     }
   ]
 }

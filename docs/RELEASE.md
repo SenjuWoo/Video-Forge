@@ -22,8 +22,8 @@ tag, never `--clobber` a published asset.
 
    From a pwsh 7 shell clear `PSModulePath` for the Windows PowerShell 5.1 child first
    (`$env:PSModulePath = ''`), or start it from cmd.
-3. **Push `main`** and wait for `ci` (Windows + Ubuntu x Python 3.11-3.14, the Windows
-   legs also run `Install.ps1` under PowerShell 5.1) and `codeql` to pass on that exact
+3. **Push `main`** and wait for `ci` (Ubuntu on Python 3.11 and 3.14, Windows on 3.14; the Windows
+   leg also runs `Install.ps1` under PowerShell 5.1) and `codeql` to pass on that exact
    SHA (`gh run watch`). Check alerts: Dependabot, secret scanning and code scanning
    (`gh api repos/SenjuWoo/Video-Forge/code-scanning/alerts --jq length`).
 4. **Tag** the green SHA: `git tag -a vX.Y.Z -m "Video-Forge X.Y.Z" <sha>` then

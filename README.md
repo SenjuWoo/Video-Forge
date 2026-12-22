@@ -26,15 +26,20 @@ read-only); neither copies the other's code or installs anything.
 
 - **Probe** any clip — stored *and displayed* size (phone rotation, anamorphic SAR), fps, duration,
   codecs, audio — before you touch it.
+- **Inspect what happens over time** — frozen spans, black flashes, repeated frames (stutter), cuts, motion
+  per second, silence and clipping, each with its time, plus an optional contact sheet whose tiles are
+  timed. An AI that sees only still images, or none, can check a clip by its numbers.
 - **Reframe** to 9:16, 16:9, 1:1 or 4:5 by crop (with a `--focus` point), pad, or blur-fill, at canonical
   platform sizes or an explicit even `WxH`; trim with `--start`/`--end`. Rotated phone footage and
-  anamorphic sources are shaped by what a player displays.
+  anamorphic sources are shaped by what a player displays, and HDR phone footage is converted to SDR with
+  its mid-tones kept.
 - **Measure and fix loudness** — integrated LUFS / LRA / true peak, then **two-pass linear** `loudnorm`
   (the mix is moved, not squashed, whenever the −1.5 dBTP ceiling allows), 48 kHz AAC, with the
   **before and after** numbers and the normalisation used in the same JSON document. Silent tracks are
   reported, not "normalised" into an error.
 - **Export platform presets** (`shorts` / `reels` / `tiktok` / `youtube` / `instagram-feed`): canonical
   shape plus loudness to −14 LUFS (`--lufs` to override), optional burned-in captions in the same encode.
+  `youtube` keeps a 1440p, 4K or 8K source at that size; `--size` sets any other.
 - **Caption speech** to timed SRT or VTT from Whisper, reusing the installed AssetForge speech runtime
   read-only — readable cues (≤ 42 chars × 2 lines by default, split at sentence ends, commas and pauses),
   or word-timed shorts-style captions with `--words --max-chars 20 --lines 1`.
@@ -72,6 +77,7 @@ under `docs/presentation/demo.mp4` as living proof of the HTML-to-MP4 path.*
 
 ```text
 videoforge info clip.mp4 --json
+videoforge inspect clip.mp4 --sheet sheet.png --json            # freezes, black, stutter, cuts, silence + timed frames
 videoforge export clip.mp4 short.mp4 --preset shorts --json     # 9:16 + loudness, measured before/after
 videoforge captions clip.mp4 clip.srt --words --max-chars 20 --lines 1 --json   # shorts-style cues
 videoforge export clip.mp4 short.mp4 --start 0:12 --end 0:41 --focus 0.3 --captions clip.srt --json
@@ -91,9 +97,10 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 | `videoforge doctor --json` | Provider checks by cause; exit 5 when the required FFmpeg/ffprobe is missing |
 | `videoforge providers --json` | Each external tool: version, path, and a `use` line |
 | `videoforge info SRC --json` | Stored and displayed size, rotation, SAR, fps, duration, codecs, audio |
+| `videoforge inspect SRC [--sheet OUT.png\|.jpg] [--tiles N] [--start T --end T] --json` | What happens over time, measured, and a timed contact sheet |
 | `videoforge loudness SRC [--target -14] [--start T --end T] --json` | Integrated LUFS / LRA / true peak via FFmpeg `loudnorm` analysis |
 | `videoforge reframe SRC OUT --aspect 9:16\|16:9\|1:1\|4:5 [--fit crop\|pad\|blur] [--focus X[,Y]] [--size WxH] [--start --end] [--captions FILE] --json` | Shape to a platform frame |
-| `videoforge export SRC OUT --preset shorts\|reels\|tiktok\|youtube\|instagram-feed [--lufs] [--fit] [--focus] [--start --end] [--captions FILE] --json` | Shape + two-pass loudness, measured before and after |
+| `videoforge export SRC OUT --preset shorts\|reels\|tiktok\|youtube\|instagram-feed [--size WxH] [--lufs] [--fit] [--focus] [--start --end] [--captions FILE] --json` | Shape + two-pass loudness, measured before and after |
 | `videoforge burn SRC CAPTIONS OUT [--style shorts\|classic\|boxed] [--font-size N] --json` | Burn SRT/VTT/ASS captions into the picture |
 | `videoforge thumbnail SRC OUT.png\|.jpg [--at T] [--size WxH] --json` | One still: representative or timed frame |
 | `videoforge captions SRC OUT.srt [--format srt\|vtt] [--words] [--max-chars 42] [--lines 2] [--language en] --json` | Timed captions via AssetForge's Whisper runtime, read-only |
@@ -145,10 +152,10 @@ is probed, and a wrong path makes the provider unavailable. See
 
 ## Status
 
-All eleven media and provider commands are implemented and verified against generated clips (including rotated,
-anamorphic, silent and audio-only sources), a real 49-second spoken clip (segment and word timings),
+All media and provider commands are implemented and verified against generated clips (including rotated,
+anamorphic, HDR, silent and audio-only sources), a real 49-second spoken clip (segment and word timings),
 a real HTML-composition render, and a real URL fetch (end to end at 0.2.0; the hardened yt-dlp
 argument list is unit-tested). CI runs on
-Windows and Ubuntu across Python 3.11–3.14. Release history lives in
+Ubuntu (Python 3.11 and 3.14) and Windows (3.14). Release history lives in
 [`CHANGELOG.md`](CHANGELOG.md); progress and known gaps in [`STATE.md`](STATE.md);
 policy choices in [`DECISIONS.md`](DECISIONS.md).

@@ -18,7 +18,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import __version__, captions, media, providers
+from . import __version__, captions, inspection, media, providers
 
 PROG = "videoforge"
 EXIT_CODES = {"0": "ok", "2": "usage", "3": "input missing", "4": "provider unavailable",
@@ -32,6 +32,10 @@ ROUTES: dict[str, tuple[str, str]] = {
                   f"{PROG} providers --json"),
     "info": ("probe inspect metadata details resolution dimensions framerate duration codec length",
              f"{PROG} info SRC --json"),
+    "inspect": ("watch see look view check verify quality qc wrong broken glitch frozen freeze stuck black flash "
+                "stutter judder lag choppy smooth motion movement cuts scenes shots silence silent contact sheet "
+                "frames timeline analyze analyse measure prove happens",
+                f"{PROG} inspect SRC --sheet SHEET.png --json"),
     "loudness": ("loud volume level levels measure meter peak lufs audio",
                  f"{PROG} loudness SRC --json"),
     "reframe": ("crop resize aspect ratio square landscape horizontal letterbox reshape",
@@ -43,7 +47,8 @@ ROUTES: dict[str, tuple[str, str]] = {
              f"{PROG} burn SRC CAPTIONS.srt OUT.mp4 --json"),
     "thumbnail": ("cover poster still image picture screenshot preview grab",
                   f"{PROG} thumbnail SRC OUT.jpg --json"),
-    "captions": ("transcribe transcript transcription subtitles subtitle srt vtt speech spoken dialogue whisper text",
+    "captions": ("transcribe transcript transcription add create generate subtitles subtitle srt vtt speech spoken "
+                 "dialogue whisper text",
                  f"{PROG} captions SRC OUT.srt --json"),
     "render": ("html css javascript animation animated motion graphics composition title card intro",
                f"{PROG} render PROJECT OUT.mp4 --json"),
@@ -181,6 +186,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     start, end = media.parse_time(getattr(args, "start", None)), media.parse_time(getattr(args, "end", None))
     if command == "info":
         _emit(media.info(ffmpeg, src))
+    elif command == "inspect":
+        _emit(inspection.inspect(ffmpeg, src, start=start, end=end, sheet=Path(args.sheet) if args.sheet else None,
+                                 tiles=args.tiles))
     elif command == "loudness":
         _emit(media.loudness(ffmpeg, src, args.target, start, end))
     elif command == "reframe":
@@ -188,7 +196,8 @@ def _dispatch(args: argparse.Namespace) -> int:
                             focus=args.focus, crf=args.crf, **_caption_args(args)))
     elif command == "export":
         _emit(media.export_platform(ffmpeg, src, Path(args.out), args.preset, start=start, end=end, fit=args.fit,
-                                    focus=args.focus, lufs=args.lufs, crf=args.crf, **_caption_args(args)))
+                                    focus=args.focus, lufs=args.lufs, crf=args.crf, size=args.size,
+                                    **_caption_args(args)))
     elif command == "burn":
         _emit(media.burn(ffmpeg, src, Path(args.captions), Path(args.out), style=args.style,
                          font_size=args.font_size, crf=args.crf))
@@ -251,6 +260,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("src", help=SRC_HELP)
     _json_flag(p)
 
+    p = sub.add_parser("inspect", help="what happens over time, measured: frozen, black, stutter, cuts, motion, "
+                       "silence, clipping, plus a timed contact sheet")
+    p.add_argument("src", help=SRC_HELP)
+    p.add_argument("--sheet", help=".png/.jpg to write: evenly spaced frames of the span in one picture; the answer "
+                   "lists the second each tile shows")
+    p.add_argument("--tiles", type=int, default=12, help="frames on the sheet, 1-64 (default 12)")
+    _trim_flags(p)
+    _json_flag(p)
+
     p = sub.add_parser("loudness", help="integrated LUFS / LRA / true peak")
     p.add_argument("src", help=SRC_HELP)
     p.add_argument("--target", type=float, default=-14.0, help="LUFS target for the predicted output (default -14)")
@@ -277,7 +295,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("src", help=SRC_HELP)
     p.add_argument("out", help="MP4/M4V/MOV to write")
     p.add_argument("--preset", default="shorts", choices=list(media.PLATFORM_PRESETS),
-                   help="platform shape and loudness target (default shorts: 1080x1920, -14 LUFS)")
+                   help="platform shape and loudness target (default shorts: 1080x1920, -14 LUFS; youtube is 1920x1080 "
+                        "or, when the source fills it, 1440p/4K/8K)")
+    p.add_argument("--size", help="explicit WxH (even dimensions) instead of the preset's size")
     p.add_argument("--fit", choices=list(media.FITS), help="override the preset's fit (crop)")
     p.add_argument("--focus", help="crop position X or X,Y from 0 to 1 (default centre)")
     p.add_argument("--lufs", type=float, help="override the preset's loudness target (default -14)")

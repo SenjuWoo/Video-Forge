@@ -6,21 +6,11 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
   yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.3.6, annotated tag `v0.3.6` @ `4e57721`. Public repo
+- **Version:** 0.4.0, committed, not released (release it by `docs/RELEASE.md`). Public repo
   https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last known-good:** `v0.3.6` @ `4e57721` (2026-12-18; `26c9bed`, HyperFrames 0.10.49
-  re-proven and the prompt gallery re-vendored at `dcceee1701`, + the quality record),
-  released through `docs/RELEASE.md`: `ci` 8/8 (run 50413767849) and `codeql` (run
-  50413767870) green on that SHA; open alerts Dependabot 0, code scanning 0, secret
-  scanning 0. Asset `Video-Forge-0.3.6.zip` (sha256 `1d74e768...88ae1ce`, 50 entries,
-  no `reference/`) downloaded back, `sha256sum -c` OK and byte-identical to the local
-  `git archive`. Local gate @ `26c9bed`: full suite 72 OK (1 env-gated skip: real
-  Whisper; `HyperframesRealTest` ran on 0.10.49), `check_versions`, ruff clean.
-  Installed from the tag with `Install.ps1` (5.1, PSModulePath cleared) exit 0; PATH
-  `videoforge --version` 0.3.6; `doctor --json` PASS (hyperframes WARNING: not
-  installed machine-wide). Installed runtime = source (`.venv` `.pth` to `src`); no
-  skill copies. Rollback `v0.3.5`.
-  Update watch: 0 pending after this release (hyperframes 0.10.49, gallery `dcceee1701`).
+- **Last released:** `v0.3.6` @ `4e57721` (2026-12-18): `ci` and `codeql` green on that SHA, asset
+  `Video-Forge-0.3.6.zip` sha256 `1d74e768...88ae1ce` verified after download, installed here from
+  the tag. The installed runtime is this checkout (`.venv` `.pth` to `src`); no skill copies.
 
 ## Map
 
@@ -30,6 +20,7 @@ src/videoforge/cli.py          argparse (usage errors -> JSON), dispatch, error 
 src/videoforge/agent.py        capabilities/plan generated from the parser; meta commands never routed
 src/videoforge/media.py        probe/info, loudness (two-pass), shape_filter (in-graph geometry),
                                _encode (atomic, mapped), reframe, export, burn, thumbnail, fetch, render
+src/videoforge/inspection.py   inspect: per-frame metrics -> frozen/black/repeats/cuts/motion, sound, timed sheet
 src/videoforge/captions.py     Whisper runtime orchestration, gpu.lock, cue shaping, SRT/VTT
 src/videoforge/captions_worker.py   runs INSIDE AssetForge's speech runtime (never imports us)
 src/videoforge/providers.py    provider records (parallel doctor), path-only hot-path resolvers
@@ -58,12 +49,12 @@ release   docs/RELEASE.md
 Logs: none kept; every command prints one JSON document; `VIDEOFORGE_DEBUG=1` adds a
 traceback to an `internal_error`.
 
-## Machine facts (2026-12-18)
+## Machine facts (2026-12-22)
 
 FFmpeg 9.1 full build (libass present), yt-dlp 2026.12.06 (winget machine tool; the
 2026.12.12 proof used the official release exe through `YTDLP_EXE`), Node v26,
 Python 3.14. The AssetForge speech runtime is AssetForge's (it may be rebuilt there at
-any time). HyperFrames is not installed machine-wide; 0.10.49 was installed in a
+any time). HyperFrames is not installed machine-wide; 0.10.63 was installed in a
 scratch folder only (headless Chrome already in its user cache).
 
 ## Pins
@@ -76,10 +67,14 @@ watch (`upstream_watch.py validate .`).
 
 - Real Whisper captions not re-run since 0.3.1: PLAN VF-27. (Real-network `fetch` and
   a HyperFrames render were re-proven on yt-dlp 2026.12.12 (2026-12-17) and
-  HyperFrames 0.10.49 (2026-12-18).)
+  HyperFrames 0.10.63 (2026-12-22).)
+- HDR output (10-bit HEVC) is not offered; HDR sources are converted to SDR.
 
 ## Dead ends / traps
 
+- `inspect`: bridging single changed frames inside a frozen span (to hide keyframe jumps) also hid
+  text popping in: both change about 0.6 in one frame. Spans are split instead.
+- A `STILL` threshold of 0.05 called a thin bar crossing a flat picture frozen.
 - Fleet sweep releases must use this repo's release path (`docs/RELEASE.md`): the 0.3.2
   zip was built without `git archive`, so it carried `reference/`, a lowercase asset
   name (`video-forge-0.3.2.zip`; the companion glob is case-sensitive) and a lightweight
@@ -98,5 +93,5 @@ watch (`upstream_watch.py validate .`).
 
 ## Next action
 
-None pending in code. Owner-gated re-proof: PLAN VF-27 (real Whisper captions on
+Release 0.4.0 (`docs/RELEASE.md` from step 3). Owner-gated re-proof: PLAN VF-27 (real Whisper captions on
 AssetForge's speech runtime).

@@ -99,6 +99,9 @@ class AgentContract(unittest.TestCase):
             "make a cover image for the video": "thumbnail",
             "turn my html animation into an mp4": "render",
             "crop a landscape clip to square": "reframe",
+            "add subtitles to my video": "captions",
+            "is my gameplay clip stuttering": "inspect",
+            "check if the animation froze, I cannot see video": "inspect",
         }
         for request, want in table.items():
             doc = json.loads(cli("plan", request, "--json").stdout)

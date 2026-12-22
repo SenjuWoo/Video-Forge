@@ -39,7 +39,8 @@ from . import providers
 X264 = ["-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "medium"]
 DEFAULT_CRF = 18
 AUDIO_RATE = 48000
-AUDIO_BITRATE = "160k"
+AUDIO_BITRATES = {1: "192k", 2: "384k"}  # YouTube's upload advice for AAC is 128/384/512 kbit/s (mono/stereo/5.1)
+AUDIO_BITRATE_SURROUND = "512k"
 TRUE_PEAK = -1.5
 LRA_TARGET = 11.0
 SILENCE_LUFS = -70.0  # loudnorm's absolute gate; at or below it there is nothing to normalise
@@ -55,9 +56,13 @@ PLATFORM_PRESETS = {
     "shorts": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
     "reels": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
     "tiktok": {"size": (1080, 1920), "fit": "crop", "target_lufs": -14.0},
-    "youtube": {"size": (1920, 1080), "fit": "crop", "target_lufs": -14.0},
+    # `tiers`: YouTube serves 1440p to 8K, so a larger source keeps the largest size it can fill
+    "youtube": {"size": (1920, 1080), "fit": "crop", "target_lufs": -14.0,
+                "tiers": ((7680, 4320), (3840, 2160), (2560, 1440))},
     "instagram-feed": {"size": (1080, 1350), "fit": "crop", "target_lufs": -14.0},
 }
+
+HDR_TRANSFERS = {"arib-std-b67": "hlg", "smpte2084": "pq"}
 
 # libass styles for burned-in captions. SRT/VTT are laid out on libass's
 # default 384x288 script canvas, so sizes and margins are in those units:
@@ -81,7 +86,7 @@ CAPTION_STYLES = {
 }
 
 _PROBE_ENTRIES = (
-    "stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,r_frame_rate,"
+    "stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_transfer,duration,r_frame_rate,"
     "avg_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:"
     "stream_side_data=rotation:stream_tags=rotate:format=duration,size,bit_rate,format_name"
 )
@@ -328,6 +333,9 @@ def info(ffmpeg: str, src: Path) -> dict:
         "audio_codec": a.get("codec_name") if a else None,
         "sample_rate": _int(a.get("sample_rate")) if a else None,
         "channels": a.get("channels") if a else None,
+        "hdr": HDR_TRANSFERS.get(v.get("color_transfer")) if v else None,
+        "video_duration": _number(v.get("duration")) if v else None,
+        "audio_duration": _number(a.get("duration")) if a else None,
     }
     if v is not None:
         width, height = _int(v.get("width")), _int(v.get("height"))
@@ -483,6 +491,33 @@ def shape_filter(tw: int, th: int, fit: str, focus: tuple[float, float] = (0.5, 
     raise UsageError(f"fit must be one of {', '.join(FITS)}, not {fit!r}")
 
 
+def sdr_filter(ffmpeg: str, meta: dict) -> str | None:
+    """HDR (HLG from phones, PQ) to BT.709 SDR; None for an SDR source.
+
+    Every output here is 8-bit 4:2:0 H.264, which players show as SDR: HDR code values written into it
+    unconverted look grey and flat. 203 nits is SDR white (ITU-R BT.2408). The curve is the identity up to
+    half of it, so skin and mid-tones keep their level, and rolls highlights off up to 1000 nits.
+    """
+    if not meta.get("hdr"):
+        return None
+    if not (has_filter(ffmpeg, "zscale") and has_filter(ffmpeg, "tonemap")):
+        raise ProviderUnavailable("this clip is HDR and this FFmpeg build has no `zscale`/`tonemap` filter for it",
+                                  hint="use a full FFmpeg build (winget install Gyan.FFmpeg) or set FFMPEG_EXE")
+    transfer = {name: key for key, name in HDR_TRANSFERS.items()}[meta["hdr"]]
+    return (f"zscale=tin={transfer}:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,"
+            "tonemap=mobius:param=0.5:peak=4.93:desat=0,zscale=t=bt709:m=bt709:p=bt709:r=tv,format=yuv420p")
+
+
+def _preset_size(meta: dict, spec: dict, fit: str) -> tuple[int, int]:
+    """The preset's size, or the largest of its `tiers` this source fills without being enlarged."""
+    w, h = meta["display_width"], meta["display_height"]
+    for tw, th in spec.get("tiers", ()):
+        scales = (w / tw, h / th)
+        if (min(scales) if fit == "crop" else max(scales)) >= 1:
+            return tw, th
+    return spec["size"]
+
+
 def _needs_sar_fix(meta: dict) -> bool:
     sar = _ratio(meta.get("sar"))
     return bool(sar) and sar != 1
@@ -513,6 +548,8 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
                                   hint="use a full FFmpeg build (winget install Gyan.FFmpeg) or set FFMPEG_EXE")
     pre, post = trim
     offset = _seek_seconds(pre)
+    if tone := sdr_filter(ffmpeg, meta):
+        vf = f"{tone},{vf}"
     with contextlib.ExitStack() as stack:
         cwd = burn_in = None
         if captions is not None:
@@ -546,7 +583,7 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
                 if copy_audio and not af:
                     cmd += ["-c:a", "copy"]
                 else:
-                    cmd += ["-c:a", "aac", "-b:a", AUDIO_BITRATE]
+                    cmd += ["-c:a", "aac", "-b:a", AUDIO_BITRATES.get(meta["channels"], AUDIO_BITRATE_SURROUND)]
             else:
                 cmd += ["-an"]
             return [*cmd, *X264, "-crf", str(crf), "-movflags", "+faststart",
@@ -621,7 +658,8 @@ def reframe(ffmpeg: str, src: Path, out: Path, aspect: str, fit: str = "crop", s
             font_size=font_size)
     result = info(ffmpeg, out_abs)
     result.update({
-        "source": meta["path"], "aspect": aspect, "fit": fit, "target_width": tw, "target_height": th,
+        "source": meta["path"], "source_hdr": meta["hdr"], "aspect": aspect, "fit": fit,
+        "target_width": tw, "target_height": th,
         "focus": list(focus_xy), "trim": window, "captions": str(captions) if captions else None,
     })
     return result
@@ -630,7 +668,7 @@ def reframe(ffmpeg: str, src: Path, out: Path, aspect: str, fit: str = "crop", s
 def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: float | None = None,
                     end: float | None = None, fit: str | None = None, focus: str | None = None,
                     lufs: float | None = None, crf: int = DEFAULT_CRF, captions: Path | None = None,
-                    style: str | None = None, font_size: float | None = None) -> dict:
+                    style: str | None = None, font_size: float | None = None, size: str | None = None) -> dict:
     """Finish a clip for a platform: canonical shape plus two-pass loudness normalisation.
 
     The first loudnorm pass is the `before` measurement (which the report
@@ -645,6 +683,7 @@ def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: fl
     _check_lufs(target)
     _check_crf(crf)
     fit = fit or spec["fit"]
+    chosen = _parse_size(size) if size else None
     focus_xy = parse_focus(focus)
     captions = _caption_input(captions)
     meta = info(ffmpeg, src)
@@ -665,7 +704,7 @@ def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: fl
             af = f"{loudnorm},aresample={AUDIO_RATE}"
         if af is None:
             af = f"aresample={AUDIO_RATE}"  # platform delivery is 48 kHz even when the level is left alone
-    tw, th = spec["size"]
+    tw, th = chosen or _preset_size(meta, spec, fit)
     vf = shape_filter(tw, th, fit, focus_xy, _needs_sar_fix(meta))
     stderr = _encode(ffmpeg, src, out_abs, meta, vf, af=af, trim=(pre, post), crf=crf, captions=captions,
                      style=style, font_size=font_size)
@@ -679,6 +718,7 @@ def export_platform(ffmpeg: str, src: Path, out: Path, preset: str, *, start: fl
             warnings.append(f"output loudness {after['input_i']:g} LUFS is more than 1 LU from the {target:g} target")
     result.update({
         "source": meta["path"],
+        "source_hdr": meta["hdr"],
         "preset": preset,
         "target_lufs": target,
         "loudness_before_input_i": before.get("input_i") if before else None,
@@ -710,7 +750,7 @@ def burn(ffmpeg: str, src: Path, captions: Path, out: Path, *, style: str | None
     _encode(ffmpeg, src, out_abs, meta, vf, crf=crf, captions=captions, style=style, font_size=font_size,
             copy_audio=meta.get("audio_codec") == "aac")
     result = info(ffmpeg, out_abs)
-    result.update({"source": meta["path"], "captions": str(captions), "style": style or (
+    result.update({"source": meta["path"], "source_hdr": meta["hdr"], "captions": str(captions), "style": style or (
         "file" if captions.suffix.lower() in (".ass", ".ssa") and font_size is None else "shorts")})
     return result
 
@@ -728,6 +768,8 @@ def thumbnail(ffmpeg: str, src: Path, out: Path, *, at: float | None = None, siz
     filters = ["scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1"] if _needs_sar_fix(meta) else []
     if at is None:
         filters.append("thumbnail=n=60")
+    if tone := sdr_filter(ffmpeg, meta):
+        filters.append(tone)
     if size:
         tw, th = _parse_size(size)
         filters.append(shape_filter(tw, th, "crop"))

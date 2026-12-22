@@ -130,6 +130,28 @@ def _words(segments: list[dict], word_level: bool) -> list[dict]:
     return words
 
 
+def _rebalance(groups: list[list[dict]], max_chars: int, lines: int, max_duration: float) -> None:
+    """Greedy filling leaves the end of a sentence as a one-word cue that flashes by: when a phrase ran over
+    into a short cue, split the pair where the two halves are closest in length instead (in place)."""
+    def size(group: list[dict]) -> int:
+        return len(" ".join(w["text"] for w in group))
+
+    def fits(group: list[dict]) -> bool:
+        return (wrap(" ".join(w["text"] for w in group), max_chars, lines) is not None
+                and group[-1]["end"] - group[0]["start"] <= max_duration)
+
+    for i in range(1, len(groups)):
+        before, after = groups[i - 1], groups[i]
+        if before[-1]["brk"] or before[-1]["text"].endswith((",", ";", ":")) or size(after) * 3 > size(before):
+            continue
+        both = before + after
+        cuts = [c for c in range(1, len(both)) if fits(both[:c]) and fits(both[c:])]
+        if cuts:
+            # on a tie the greedy split stays: it reads in the order the words were filled
+            cut = min(cuts, key=lambda c: (abs(size(both[:c]) - size(both[c:])), c != len(before)))
+            groups[i - 1], groups[i] = both[:cut], both[cut:]
+
+
 def shape_cues(segments: list[dict], max_chars: int = 42, lines: int = 2, max_duration: float = 7.0,
                words: bool = False) -> list[dict]:
     """Readable caption cues from Whisper segments (or word timings when `words`).
@@ -170,6 +192,7 @@ def shape_cues(segments: list[dict], max_chars: int = 42, lines: int = 2, max_du
             current = []
     if current:
         groups.append(current)
+    _rebalance(groups, max_chars, lines, max_duration)
     cues = []
     for group in groups:
         text = " ".join(w["text"] for w in group)

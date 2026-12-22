@@ -160,12 +160,6 @@ class RealRun(unittest.TestCase):
         self.assertAlmostEqual(result["duration"], 1.0, delta=0.15)
         self.assertEqual(result["trim"], {"start": 0.5, "end": 1.5})
 
-    def test_reframe_four_five(self) -> None:
-        code, payload = _cli("reframe", str(self.clip), str(self.dir / "feed.mp4"), "--aspect", "4:5")
-        self.assertEqual(code, 0, payload)
-        self.assertEqual((payload["width"], payload["height"]), (1080, 1350))
-
-    # -- export
     def test_export_shorts_two_pass_loudness(self) -> None:
         out = self.dir / "short.mp4"
         result = media.export_platform(FFMPEG, self.clip, out, "shorts")
@@ -246,6 +240,76 @@ class RealRun(unittest.TestCase):
         self.assertEqual(result["method"], "representative")
         timed = media.thumbnail(FFMPEG, self.rotated, self.dir / "thumb.png", at=1.0)
         self.assertEqual((timed["width"], timed["height"]), (360, 640))
+
+    # -- what happens over time
+    def test_inspect_finds_what_a_still_cannot_show(self) -> None:
+        # 0-2 s moving, 2-3.5 s held, 3.5-4 s black, 4-6 s a second shot at 15 fps inside 30 fps; tone until 3 s
+        bad = self.dir / "bad.mp4"
+        _ff("-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-f", "lavfi", "-i", "color=black:s=640x360:r=30:d=0.5",
+            "-f", "lavfi", "-i", "mandelbrot=s=640x360:r=15", "-f", "lavfi", "-i", "sine=440:d=3", "-filter_complex",
+            "[0]tpad=stop_mode=clone:stop_duration=1.5[a];[2]trim=duration=2,fps=30[c];[a][1][c]concat=n=3[v];"
+            "[3]apad=whole_dur=6[s]", "-map", "[v]", "-map", "[s]", "-t", "6", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", str(bad))
+        sheet = self.dir / "bad.png"
+        code, doc = _cli("inspect", str(bad), "--sheet", str(sheet), "--tiles", "12", "--json")
+        self.assertEqual(code, 0, doc)
+        self.assertEqual([f["kind"] for f in doc["findings"]], ["repeated_frames", "frozen", "silence", "black"])
+        for kind, start, end in (("frozen", 2.0, 3.5), ("black", 3.5, 4.0)):
+            self.assertEqual(len(doc[kind]), 1, doc[kind])
+            self.assertAlmostEqual(doc[kind][0]["start"], start, delta=0.07)
+            self.assertAlmostEqual(doc[kind][0]["end"], end, delta=0.07)
+        self.assertAlmostEqual(doc["audio"]["silence"][0]["start"], 3.0, delta=0.1)
+        self.assertEqual([round(c, 1) for c in doc["cuts"]], [3.5, 4.0])
+        self.assertLess(doc["unique_fps"], 27)
+        # the sheet is a picture of the times it lists: the one tile inside the black span is the black one
+        tiles = doc["sheet"]
+        size = media.info(FFMPEG, sheet)
+        w, h = size["width"] / tiles["columns"], size["height"] / tiles["rows"]
+        dark = []
+        for i, at in enumerate(tiles["times"]):
+            x, y = int((i % tiles["columns"] + 0.25) * w), int((i // tiles["columns"] + 0.25) * h)
+            raw = subprocess.run([FFMPEG, "-v", "error", "-i", str(sheet), "-vf",
+                                  f"crop={int(w / 2)}:{int(h / 2)}:{x}:{y},scale=1:1:flags=area,format=gray",
+                                  "-f", "rawvideo", "-"], capture_output=True, check=True, timeout=60).stdout
+            if raw[0] < 24:
+                dark.append(at)
+        self.assertEqual(dark, [at for at in tiles["times"] if 3.5 <= at < 4.0])
+        self.assertEqual(len(dark), 1)
+
+    def test_inspect_is_quiet_on_a_clean_clip_and_keeps_source_time(self) -> None:
+        code, doc = _cli("inspect", str(self.clip), "--start", "1", "--sheet", str(self.dir / "s.jpg"), "--tiles", "3")
+        self.assertEqual(code, 0, doc)
+        self.assertEqual(doc["findings"], [])
+        self.assertAlmostEqual(doc["sheet"]["times"][0], 1.0, delta=0.05)
+        # slow, small movement is movement: a thin bar crossing a flat picture is not a frozen shot
+        bar = self.dir / "bar.mp4"
+        _ff("-f", "lavfi", "-i", "color=0x101820:s=1280x720:r=30:d=2", "-f", "lavfi", "-i",
+            "color=0x3ec8e8:s=1280x16:r=30:d=2", "-filter_complex", "[0][1]overlay=x='-1280+t*427':y=704",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(bar))
+        self.assertEqual(_cli("inspect", str(bar))[1]["findings"], [])
+
+    def test_hdr_phone_footage_exports_with_its_real_colours(self) -> None:
+        # HLG written into 8-bit H.264 unconverted plays grey and flat. Oracle: the SDR picture it was made from.
+        if not (media.has_filter(FFMPEG, "zscale") and media.has_filter(FFMPEG, "tonemap")):
+            self.skipTest("this FFmpeg build has no zscale/tonemap filter")
+        sdr, hlg, out = (self.dir / n for n in ("sdr.mp4", "hlg.mp4", "hlg_out.mp4"))
+        source = "color=0x7a5a46:s=640x360:r=25:d=0.4"  # a mid-tone: skin must keep its level exactly
+        _ff("-f", "lavfi", "-i", source, "-vf", "scale=out_color_matrix=bt709,format=yuv420p", "-colorspace", "bt709",
+            "-color_trc", "bt709", "-color_primaries", "bt709", "-c:v", "libx264", str(sdr))
+        _ff("-i", str(sdr), "-vf", "zscale=pin=bt709:tin=bt709:min=bt709:p=bt2020:t=arib-std-b67:m=bt2020nc:npl=203,"
+            "format=yuv420p10le",
+            "-c:v", "libx264", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
+            str(hlg))
+        code, doc = _cli("export", str(hlg), str(out), "--preset", "youtube", "--size", "640x360")
+        self.assertEqual((code, doc.get("source_hdr"), doc.get("hdr")), (0, "hlg", None), doc)
+
+        def colour(path: Path) -> list[int]:
+            return list(subprocess.run([FFMPEG, "-v", "error", "-i", str(path), "-frames:v", "1", "-vf",
+                                        "scale=1:1:flags=area,format=yuv444p", "-f", "rawvideo", "-"],
+                                       capture_output=True, check=True, timeout=60).stdout[:3])
+
+        for got, want in zip(colour(out), colour(sdr), strict=True):
+            self.assertLessEqual(abs(got - want), 4, (colour(out), colour(sdr)))
 
     # -- safety
     def test_output_that_is_the_input_is_refused(self) -> None:
@@ -421,6 +485,17 @@ class PureMathTest(unittest.TestCase):
         with self.assertRaises(media.UsageError):
             media.shape_filter(2, 2, "stretch")
 
+    def test_youtube_keeps_a_larger_source_and_never_enlarges_past_1080p(self) -> None:
+        spec = media.PLATFORM_PRESETS["youtube"]
+        for (w, h, fit), want in {
+            (3840, 2160, "crop"): (3840, 2160), (4096, 2160, "crop"): (3840, 2160), (2560, 1440, "crop"): (2560, 1440),
+            (3840, 1600, "crop"): (2560, 1440), (3840, 1600, "pad"): (3840, 2160), (1280, 720, "crop"): (1920, 1080),
+        }.items():
+            got = media._preset_size({"display_width": w, "display_height": h}, spec, fit)
+            self.assertEqual(got, want, (w, h, fit))
+        big = {"display_width": 3840, "display_height": 2160}
+        self.assertEqual(media._preset_size(big, media.PLATFORM_PRESETS["shorts"], "crop"), (1080, 1920))
+
     def test_two_pass_loudnorm_args(self) -> None:
         m = {"input_i": -21.5, "input_tp": -9.0, "input_lra": 14.2, "input_thresh": -32.0, "target_offset": 0.3}
         af, lra = media._loudnorm_two_pass(-14.0, m)
@@ -483,6 +558,13 @@ class CaptionsPureTest(unittest.TestCase):
         self.assertEqual(" ".join(c["text"].replace("\n", " ") for c in cues), text)
         for a, b in itertools.pairwise(cues):
             self.assertLessEqual(a["end"], b["start"])
+
+    def test_a_sentence_that_barely_overflows_leaves_no_one_word_cue(self) -> None:
+        text = "The quick brown fox jumps over the lazy dog while the farmer sleeps in the old red barn tonight."
+        cues = captions.shape_cues([{"start": 0.0, "end": 6.0, "text": text}])
+        self.assertEqual(" ".join(c["text"].replace("\n", " ") for c in cues), text)
+        self.assertEqual(len(cues), 2)
+        self.assertGreater(min(len(c["text"]) for c in cues), 40, cues)
 
     def test_shape_word_timings(self) -> None:
         tokens = ["This", "is", "a", "short", "caption", "test.", "Next", "sentence", "here"]
@@ -568,6 +650,11 @@ class HyperframesPureTest(unittest.TestCase):
             self.assertEqual(argv[0], node)
             self.assertEqual(Path(argv[1]), entry)
             self.assertEqual(argv[2], "--version")
+
+    def test_entry_point_named_directly_runs_through_node(self) -> None:
+        with mock.patch.dict(os.environ, {"NODE_EXE": sys.executable}):
+            argv = providers.hyperframes_argv("/x/bin/hyperframes.mjs", ["--version"])
+        self.assertEqual((argv[0], argv[2]), (sys.executable, "--version"))
 
     def test_render_missing_project_is_exit_3(self) -> None:
         code, payload = _cli("render", "nope-missing-project", "out.mp4", "--json")

@@ -22,9 +22,10 @@ Launcher on Windows: `videoforge.cmd` in this folder (the installed `videoforge`
 
 ```text
 info SRC | loudness SRC [--target -14] [--start --end]
+inspect SRC [--sheet OUT.png --tiles 12] [--start --end]        what happens over time, measured
 reframe SRC OUT --aspect 9:16|16:9|1:1|4:5 [--fit crop|pad|blur] [--size WxH] [--focus X[,Y]]
         [--start T --end T] [--crf 18] [--captions FILE --style shorts|classic|boxed]
-export SRC OUT --preset shorts|reels|tiktok|youtube|instagram-feed [--lufs] [--fit] [--focus]
+export SRC OUT --preset shorts|reels|tiktok|youtube|instagram-feed [--size] [--lufs] [--fit] [--focus]
         [--start --end] [--crf] [--captions FILE --style]       two-pass loudness, before/after
 burn SRC CAPTIONS OUT [--style] [--font-size]                   captions into the picture
 thumbnail SRC OUT.png|.jpg [--at T] [--size WxH]
@@ -32,6 +33,13 @@ captions SRC OUT.srt|.vtt [--words] [--max-chars 42] [--lines 2] [--language en]
 render PROJECT OUT.mp4 [--quality draft|standard|high]         HyperFrames
 fetch -- URL OUTDIR [--playlist] [--max-height N]               yt-dlp, http(s) only
 ```
+
+## See motion you cannot watch
+
+A still shows no freeze, stutter, black flash, cut or missing sound. `inspect` measures every frame and
+lists them with their second; `--sheet` puts the span's frames in one picture and says which second each
+tile shows. Zoom with `--start`/`--end`; run it on every clip you made or judge, and trust a number over
+an impression.
 
 ## Contract
 
@@ -46,6 +54,7 @@ fetch -- URL OUTDIR [--playlist] [--max-height N]               yt-dlp, http(s) 
 - Video output is H.264 yuv420p MP4/MOV, `+faststart`, even dimensions, written to a temp
   sibling and moved into place on success; an output that is the input is refused.
 - Geometry comes from the decoded frame (autorotation and SAR applied), not stored sizes.
+- HDR sources (HLG phones, PQ) become BT.709 SDR; the answer names `source_hdr`.
 - `export` reports loudness before and after plus the normalisation used; do not claim
   -14 LUFS without that pair.
 - Only `fetch` (yt-dlp, URL after `--`, into the named folder) and `render` (HyperFrames

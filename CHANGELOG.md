@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.0 — 2026-12-22
+
+Video an AI cannot watch can now be measured, and HDR and 4K sources keep their quality.
+
+### Added
+
+- `inspect SRC [--sheet OUT.png] [--tiles N] [--start --end]`: one pass over every frame and the
+  sound. It lists frozen spans, black flashes, repeated frames (stutter, or footage raised from a
+  lower frame rate, with the real `unique_fps`), cuts, timestamp gaps, motion per second,
+  brightness, silence, true peak over full scale, and sound and picture that end apart, each with
+  its second. `--sheet` writes evenly spaced frames as one picture and the answer lists the second
+  every tile shows. FFmpeg only, no vision model needed.
+- `export --size WxH`, as `reframe` has.
+- `info` reports `hdr` (`hlg`, `pq` or null) and the length of the picture and of the sound.
+- `HYPERFRAMES_EXE` may name the package's `hyperframes.mjs` directly.
+
+### Changed
+
+- `export --preset youtube` keeps a source that fills 1440p, 4K or 8K at that size. It used to
+  shrink everything to 1080p; `--size 1920x1080` still does.
+- AAC audio is 384 kbit/s for stereo (192 mono, 512 surround), YouTube's upload advice. It was 160.
+- `plan "add subtitles to my video"` starts with `captions`, which makes the file `burn` needs.
+
+### Fixed
+
+- HDR footage (HLG from phones, PQ) was written into 8-bit H.264 unconverted and played grey and
+  flat. `reframe`, `export`, `burn` and `thumbnail` now convert it to BT.709; mid-tones keep their
+  level and highlights roll off.
+- Captions: a sentence that barely overflowed left a one-word cue. The two cues now share the words.
+
 ## 0.3.6 — 2026-12-18
 
 Dependency pins brought up to date, each proven. Commands, flags, JSON keys and exit

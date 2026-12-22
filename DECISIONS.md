@@ -2,6 +2,17 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-22 — 0.4.0
+
+- **`inspect` measures, it does not judge.** Every finding is a number with a time; a hold or a
+  silence may be intended, so nothing fails on one. Thresholds are constants with their reason in
+  `inspection.py`. "Frozen" compares neighbouring frames, so one line of text popping in ends the span.
+- **Output stays SDR H.264; HDR is converted, never relabelled.** SDR white is 203 nits (ITU-R
+  BT.2408); the mobius curve is the identity up to half of it, so skin keeps its level. Measured
+  on a grey ramp: exact up to 155/235, white at 212. Hable, the common recipe, darkened mid-tones.
+- **A preset never shrinks what the platform serves.** `youtube` picks the largest tier the source
+  fills; the vertical platforms stay at 1080 wide.
+
 ## 2026-12-17 — 0.3.4
 
 - **External dependencies are declared in `upstreams.json`** and each pin moves only

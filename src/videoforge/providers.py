@@ -167,6 +167,11 @@ def hyperframes_argv(path: str, args: list[str]) -> list[str]:
     """
     p = Path(path)
     argv_args = [str(a) for a in args]
+    if p.suffix.lower() in (".mjs", ".js"):  # the package's own entry point, named directly
+        node, _ = _resolve("NODE_EXE", "node")
+        if node:
+            return [node, str(p), *argv_args]
+        raise ValueError("the hyperframes entry point needs Node.js; install Node >= 22.19 or set NODE_EXE")
     if p.suffix.lower() in (".cmd", ".bat"):
         for cand in (
             p.parent / "node_modules" / "hyperframes" / "bin" / "hyperframes.mjs",
