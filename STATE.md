@@ -6,11 +6,11 @@ Release steps: `docs/RELEASE.md`.
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML compositions
   (compose, check, snapshot, render), yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.5.0, release in progress (`docs/RELEASE.md`; 0.4.0 was never released on its own and
-  ships inside it). Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last released:** `v0.3.6` @ `4e57721` (2026-12-18): `ci` and `codeql` green on that SHA, asset
-  `Video-Forge-0.3.6.zip` sha256 `1d74e768...88ae1ce` verified after download, installed here from
-  the tag. The installed runtime is this checkout (`.venv` `.pth` to `src`); no skill copies.
+- **Version:** 0.5.0, release in progress (`docs/RELEASE.md`). Public repo
+  https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Last released:** `v0.4.0` @ `c2d0101` (2026-12-22): `ci` and `codeql` green on that SHA, asset
+  `Video-Forge-0.4.0.zip` sha256 `40639eaa...90d82c`. The installed runtime is this checkout
+  (`.venv` `.pth` to `src`); no skill copies.
 
 ## Map
 
