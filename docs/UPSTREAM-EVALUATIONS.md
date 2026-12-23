@@ -30,6 +30,7 @@ own) and run on real pages. 0.10.63 is npm `latest`; release notes 0.10.51 to 0.
 | `check` | Adopted: `videoforge check` | Finds what a render hides: missing files, clipped text, safe areas, contrast. Its own `--strict` let two safe-area warnings pass, so the forge counts warnings itself |
 | `snapshot` | Adopted: `videoforge snapshot` | Frames in seconds instead of a render. It deletes older `frame-*` stills in its output folder, so it writes to a temporary one |
 | `render` options | Adopted: fps, variables, part of the film, MOV/WebM with alpha | By default a missing image gives exit 0 and a hole in the picture; the forge passes `--no-best-effort` |
+| Encoding during the capture | Switched off for the child | It uses a below-normal-priority FFmpeg. With the CPU full that process stayed at 0 s of CPU time for 11 minutes with all 90 frames on disk; encoding after the capture finished the same page under the same load in 137 s |
 | `init` | Not used; `videoforge compose` instead | With `--skip-skills` it no longer touches agent folders (run in an empty home folder), but it writes its own `AGENTS.md`, `CLAUDE.md` and `npx` scripts into the project and loads GSAP from a CDN |
 | Agent skills | Not installed | 11 folders that every agent would load, with a usage beacon and their own launcher; `docs/COMPOSITIONS.md` carries what this forge needs |
 | Warm process, self-update, telemetry | Switched off for the child | `check` and `snapshot` left Node and Chrome running for 5 minutes with the project folder locked |

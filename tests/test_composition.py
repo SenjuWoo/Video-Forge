@@ -33,7 +33,7 @@ here = pathlib.Path(__file__).parent
 args = sys.argv[1:]
 if args == ["--version"]:
     print("9.9.9"); sys.exit(0)
-env = {k: v for k, v in os.environ.items() if k.startswith("HYPERFRAMES_")}
+env = {k: v for k, v in os.environ.items() if k.startswith(("HYPERFRAMES_", "PRODUCER_"))}
 values = None
 if "--variables-file" in args:
     values = json.loads(pathlib.Path(args[args.index("--variables-file") + 1]).read_text(encoding="utf-8"))
@@ -143,7 +143,7 @@ class WrapperTest(unittest.TestCase):
         composition.compose(self.project)
         fake = self.dir / "fake.mjs"
         fake.write_text(FAKE, encoding="utf-8")
-        clean = {k: v for k, v in os.environ.items() if not k.startswith("HYPERFRAMES_")}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("HYPERFRAMES_", "PRODUCER_"))}
         patch = mock.patch.dict(os.environ, clean | {"NODE_EXE": sys.executable, "HYPERFRAMES_EXE": str(fake)},
                                 clear=True)
         patch.start()
@@ -165,6 +165,10 @@ class WrapperTest(unittest.TestCase):
                           "HYPERFRAMES_NO_UPDATE_CHECK": "1", "HYPERFRAMES_NO_AUTO_INSTALL": "1",
                           "HYPERFRAMES_SKIP_SKILLS": "1", "HYPERFRAMES_NO_WARM_CHECK": "1"})
         self.assertTrue(os.path.samefile(call["env"]["HYPERFRAMES_FFMPEG_PATH"], FFMPEG))
+        # its low-priority encoder never ran on a full CPU (0 of 90 frames after 11 minutes)
+        self.assertEqual({k: v for k, v in call["env"].items() if k.startswith("PRODUCER_")},
+                         {"PRODUCER_ENABLE_STREAMING_ENCODE": "false", "PRODUCER_ENABLE_CHUNKED_ENCODE": "true",
+                          "PRODUCER_CHUNK_SIZE_FRAMES": "1000000"})
         self.assertTrue(os.path.samefile(call["cwd"], self.project))
 
     def test_check_fail_is_exit_5_with_errors_first(self) -> None:

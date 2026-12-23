@@ -14,6 +14,9 @@ Policy choices that outlive one release. Newest first.
 - **The starter uses CSS animation only.** No library, no CDN, no script timeline: the page names nothing on the network.
 - **A provider leaves nothing running.** HyperFrames' warm process is switched off: it saves seconds per
   check and costs a locked project folder.
+- **A render finishes on a busy computer.** HyperFrames' encode-while-capturing is switched off, because its
+  low-priority encoder can wait forever for a turn. This costs a little time on an idle computer; the user's own
+  `PRODUCER_` settings win.
 - `hyperframes init` is allowed with `--skip-skills` (supersedes "never", 2026-12-08); `compose` replaces it.
 
 ## 2026-12-22 — 0.4.0

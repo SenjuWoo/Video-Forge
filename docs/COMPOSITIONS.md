@@ -83,6 +83,9 @@ for browsers). To put graphics on footage in one step, place the footage in the 
 - A file that does not load fails `render`. HyperFrames alone finishes with exit 0 and a hole in the
   picture; `--allow-missing` gives that behaviour back.
 - HyperFrames runs one render at a time and queues the others. `--start` / `--end` render a part.
+- The film is encoded after the last frame is captured, so a busy computer cannot starve the encoder. For
+  HyperFrames' own way (encoding during the capture, at low priority) set `PRODUCER_ENABLE_STREAMING_ENCODE=true`
+  and `PRODUCER_ENABLE_CHUNKED_ENCODE=false`.
 - `check`, `snapshot` and `render` leave a `.hyperframes` folder in the project: working files, safe to delete.
 - Never run `hyperframes init` without `--skip-skills`: it installs agent skills for every project on the
   machine. `compose` replaces it.

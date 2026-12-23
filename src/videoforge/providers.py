@@ -196,10 +196,17 @@ def hyperframes_argv(path: str, args: list[str]) -> list[str]:
 def hyperframes_env() -> dict[str, str]:
     """The environment of every HyperFrames child: no telemetry, update check, self-update or skill
     install on someone else's behalf, and no warm process: its `check` and `snapshot` otherwise leave
-    Node and Chrome running for five minutes with the project folder locked. A value the user set stays."""
+    Node and Chrome running for five minutes with the project folder locked. A value the user set stays.
+
+    The PRODUCER_ values make `render` encode after the capture, at normal priority and in one piece.
+    By default it encodes during the capture with a below-normal FFmpeg, which gets no turn while other
+    programs fill the CPU, so the render stands still with every frame captured."""
     env = dict(os.environ)
     for name in ("NO_TELEMETRY", "NO_UPDATE_CHECK", "NO_AUTO_INSTALL", "SKIP_SKILLS", "NO_WARM_CHECK"):
         env.setdefault(f"HYPERFRAMES_{name}", "1")
+    env.setdefault("PRODUCER_ENABLE_STREAMING_ENCODE", "false")
+    env.setdefault("PRODUCER_ENABLE_CHUNKED_ENCODE", "true")
+    env.setdefault("PRODUCER_CHUNK_SIZE_FRAMES", "1000000")
     return env
 
 

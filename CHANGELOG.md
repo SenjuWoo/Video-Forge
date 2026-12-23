@@ -31,6 +31,8 @@ Titles, lower thirds and motion graphics from HTML, start to finish, for any age
   was reported as an internal error.
 - HyperFrames now uses the FFmpeg that `FFMPEG_EXE` names, checks for no updates, never updates itself and
   leaves no process running.
+- `render` no longer stands still on a busy computer. HyperFrames encodes with a low-priority FFmpeg that got no
+  turn while other programs filled the CPU; it now encodes after the capture at normal priority.
 
 ## 0.4.0 — 2026-12-22
 

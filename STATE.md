@@ -85,8 +85,10 @@ watch (`upstream_watch.py validate .`).
   running for 5 minutes, which locks the project folder and any `--output` folder.
 - HyperFrames `snapshot --output DIR` deletes older `frame-*` files in DIR; its `render` exits 0 with a
   missing image unless `--no-best-effort`; its `check --strict` lets safe-area warnings pass.
-- A render that takes minutes for a few seconds of film is a busy CPU or its one-render-at-a-time queue
-  (4 s at 1080p took 6 min at 100 % load), not the page: compare two pages interleaved.
+- HyperFrames encodes while it captures with a below-normal-priority FFmpeg. With the CPU full it never ran
+  (thread `Ready`, 0 s CPU after 11 minutes, all frames on disk). `hyperframes_env()` switches that off
+  with `PRODUCER_` settings; a render that stands still at "Encoding video" is this, not the page.
+- Start-up alone takes about a minute at 100 % load, and HyperFrames queues renders (`render.lock`).
 - Machine load swings timing numbers by 5-10x; compare before/after interleaved in one
   process, never across runs.
 - Absolute SSIM bars between two encodes break across FFmpeg builds (Ubuntu 0.9693 vs
