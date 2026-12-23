@@ -4,10 +4,10 @@ Current truth only. Release history: `CHANGELOG.md` + git tags. Open work: `PLAN
 Release steps: `docs/RELEASE.md`.
 
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
-  platform exports, captions (timed + burned in), thumbnails, HTML-to-MP4 renders,
-  yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.4.0, committed, not released (release it by `docs/RELEASE.md`). Public repo
-  https://github.com/SenjuWoo/Video-Forge (MIT).
+  platform exports, captions (timed + burned in), thumbnails, HTML compositions
+  (compose, check, snapshot, render), yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
+- **Version:** 0.5.0, release in progress (`docs/RELEASE.md`; 0.4.0 was never released on its own and
+  ships inside it). Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
 - **Last released:** `v0.3.6` @ `4e57721` (2026-12-18): `ci` and `codeql` green on that SHA, asset
   `Video-Forge-0.3.6.zip` sha256 `1d74e768...88ae1ce` verified after download, installed here from
   the tag. The installed runtime is this checkout (`.venv` `.pth` to `src`); no skill copies.
@@ -19,13 +19,15 @@ src/videoforge/cli.py          argparse (usage errors -> JSON), dispatch, error 
                                ROUTES (plan synonyms + next lines), capabilities [NAME|--full]
 src/videoforge/agent.py        capabilities/plan generated from the parser; meta commands never routed
 src/videoforge/media.py        probe/info, loudness (two-pass), shape_filter (in-graph geometry),
-                               _encode (atomic, mapped), reframe, export, burn, thumbnail, fetch, render
+                               _encode (atomic, mapped), reframe, export, burn, thumbnail, fetch
+src/videoforge/composition.py  HTML pages through HyperFrames: compose (starter), check, snapshot, render
 src/videoforge/inspection.py   inspect: per-frame metrics -> frozen/black/repeats/cuts/motion, sound, timed sheet
 src/videoforge/captions.py     Whisper runtime orchestration, gpu.lock, cue shaping, SRT/VTT
 src/videoforge/captions_worker.py   runs INSIDE AssetForge's speech runtime (never imports us)
 src/videoforge/providers.py    provider records (parallel doctor), path-only hot-path resolvers
 forge_mcp.py                   opt-in stdio MCP bridge (fleet template; only the FORGE block is ours)
 tests/test_videoforge.py       lavfi fixtures (rotated, anamorphic, silent, audio-only, sparse-keyframe TS)
+tests/test_composition.py      stand-in HyperFrames (Python through NODE_EXE) + the gated real run
 tests/test_agent_contract.py   envelope, byte ceiling, plan routing, capabilities, MCP handshake
 tests/test_repo.py             release-archive contents, AGENTS/CLAUDE shape, public-text guard
 scripts/check_versions.py      VERSION / pyproject / __init__ / CHANGELOG agreement
@@ -42,20 +44,20 @@ lint      uvx ruff@0.17.8 check src tests scripts forge_mcp.py      (CI pins the
 install   powershell.exe -NoProfile -ExecutionPolicy Bypass -File Install.ps1   [-Rollback | -Uninstall]
 doctor    videoforge doctor --json
 real Whisper   set VIDEO_FORGE_SPEECH_WAV=<spoken clip>  (CaptionsRealTest)
-real render    set VIDEO_FORGE_HYPER_PROJECT=<project> + HYPERFRAMES_EXE  (HyperframesRealTest)
+real render    set VIDEO_FORGE_HYPER_PROJECT=starter | <project>  (HyperframesRealTest; 1-2 min)
 release   docs/RELEASE.md
 ```
 
 Logs: none kept; every command prints one JSON document; `VIDEOFORGE_DEBUG=1` adds a
 traceback to an `internal_error`.
 
-## Machine facts (2026-12-22)
+## Machine facts (2026-12-23)
 
 FFmpeg 9.1 full build (libass present), yt-dlp 2026.12.06 (winget machine tool; the
 2026.12.12 proof used the official release exe through `YTDLP_EXE`), Node v26,
 Python 3.14. The AssetForge speech runtime is AssetForge's (it may be rebuilt there at
-any time). HyperFrames is not installed machine-wide; 0.10.63 was installed in a
-scratch folder only (headless Chrome already in its user cache).
+any time). HyperFrames 0.10.63 is installed globally (npm, `--ignore-scripts`); its headless Chrome is in the
+user cache. Outside Video-Forge it updates itself when run in a terminal.
 
 ## Pins
 
@@ -65,9 +67,8 @@ watch (`upstream_watch.py validate .`).
 
 ## Open limits
 
-- Real Whisper captions not re-run since 0.3.1: PLAN VF-27. (Real-network `fetch` and
-  a HyperFrames render were re-proven on yt-dlp 2026.12.12 (2026-12-17) and
-  HyperFrames 0.10.63 (2026-12-22).)
+- Real runs last done: Whisper captions and HyperFrames 0.10.63 on 2026-12-23, a network `fetch` on
+  yt-dlp 2026.12.12 on 2026-12-17.
 - HDR output (10-bit HEVC) is not offered; HDR sources are converted to SDR.
 
 ## Dead ends / traps
@@ -79,8 +80,13 @@ watch (`upstream_watch.py validate .`).
   zip was built without `git archive`, so it carried `reference/`, a lowercase asset
   name (`video-forge-0.3.2.zip`; the companion glob is case-sensitive) and a lightweight
   tag, published before CI on the tag SHA finished. It is left as published.
-- `hyperframes init` installs six skills into every agent skill folder it finds. Write
-  compositions by hand.
+- `hyperframes init` without `--skip-skills` installs skills into every agent skill folder. Use `compose`.
+- HyperFrames `check` / `snapshot` started without `HYPERFRAMES_NO_WARM_CHECK=1` leave Node and Chrome
+  running for 5 minutes, which locks the project folder and any `--output` folder.
+- HyperFrames `snapshot --output DIR` deletes older `frame-*` files in DIR; its `render` exits 0 with a
+  missing image unless `--no-best-effort`; its `check --strict` lets safe-area warnings pass.
+- A render that takes minutes for a few seconds of film is a busy CPU or its one-render-at-a-time queue
+  (4 s at 1080p took 6 min at 100 % load), not the page: compare two pages interleaved.
 - Machine load swings timing numbers by 5-10x; compare before/after interleaved in one
   process, never across runs.
 - Absolute SSIM bars between two encodes break across FFmpeg builds (Ubuntu 0.9693 vs
@@ -93,5 +99,4 @@ watch (`upstream_watch.py validate .`).
 
 ## Next action
 
-Release 0.4.0 (`docs/RELEASE.md` from step 3). Owner-gated re-proof: PLAN VF-27 (real Whisper captions on
-AssetForge's speech runtime).
+Release 0.5.0 (`docs/RELEASE.md` from step 3).
