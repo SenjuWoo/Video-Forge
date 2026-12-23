@@ -8,7 +8,7 @@
       "source": "hyperframes",
       "tested": "0.10.63",
       "adopt": "docs/UPSTREAM-EVALUATIONS.md",
-      "note": "Optional render provider, a floor: upstream releases several times a day and this forge installs none. 0.10.63 proven (scratch install, videoforge render --quality draft and HyperframesRealTest).",
+      "note": "Optional provider of check, snapshot and render, a floor: upstream releases several times a day and this forge installs none. 0.10.63 proven 2026-12-23 (global npm install; HyperframesRealTest on the compose starter; footage with sound under a title).",
       "range": true
     },
     {

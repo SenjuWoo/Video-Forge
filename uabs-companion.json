@@ -37,10 +37,10 @@
       "python 3.11+",
       "FFmpeg + ffprobe required (libass for caption burn-in)",
       "yt-dlp optional (fetch)",
-      "Node.js + HyperFrames optional (render)",
+      "Node.js + HyperFrames optional (check, snapshot, render)",
       "AssetForge speech runtime optional (captions)"
     ],
     "platforms": ["windows", "linux", "macos"],
-    "notes": "Editorial video finishing (reframe, loudness, platform exports, captions + burn-in, thumbnails, HTML renders) and `inspect`: freezes, black, stutter, cuts, motion and silence measured with a timed contact sheet, for models that cannot watch video. Install.ps1 is Windows; elsewhere pip install the checkout. Sibling of AssetForge, which owns asset-video. MCP: opt-in stdio bridge `python forge_mcp.py` (tools plan, capabilities, doctor, run), never auto-started. Published at github.com/SenjuWoo/Video-Forge (MIT)."
+    "notes": "Editorial video finishing (reframe, loudness, platform exports, captions + burn-in, thumbnails), HTML titles and motion graphics (compose, check, snapshot, render) and `inspect`: freezes, black, stutter, cuts, motion and silence measured with a timed contact sheet, for models that cannot watch video. Install.ps1 is Windows; elsewhere pip install the checkout. Sibling of AssetForge, which owns asset-video. MCP: opt-in stdio bridge `python forge_mcp.py` (tools plan, capabilities, doctor, run), never auto-started. Published at github.com/SenjuWoo/Video-Forge (MIT)."
   }
 }

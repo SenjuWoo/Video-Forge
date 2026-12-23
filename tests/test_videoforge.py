@@ -1,6 +1,6 @@
 """Video-Forge tests: pure logic always; real FFmpeg runs on generated clips (lavfi sources,
-no downloaded fixtures) when FFmpeg is installed; the GPU Whisper and HyperFrames paths only
-when their env gates name real inputs."""
+no downloaded fixtures) when FFmpeg is installed; the GPU Whisper path only when its env
+gate names a real input. HTML compositions: tests/test_composition.py."""
 
 import io
 import itertools
@@ -680,30 +680,6 @@ class HyperframesPureTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"NODE_EXE": sys.executable}):
             argv = providers.hyperframes_argv("/x/bin/hyperframes.mjs", ["--version"])
         self.assertEqual((argv[0], argv[2]), (sys.executable, "--version"))
-
-    def test_render_missing_project_is_exit_3(self) -> None:
-        code, payload = _cli("render", "nope-missing-project", "out.mp4", "--json")
-        self.assertEqual(code, 3)
-        self.assertEqual(payload["error"]["kind"], "input_missing")
-
-    def test_render_wrong_suffix_is_usage(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            code, payload = _cli("render", tmp, str(Path(tmp) / "out.webm"))
-        self.assertEqual((code, payload["error"]["kind"]), (2, "usage"))
-
-
-@unittest.skipUnless(providers.hyperframes_provider()["available"], "hyperframes not installed here")
-@unittest.skipUnless(os.environ.get("VIDEO_FORGE_HYPER_PROJECT"),
-                     "set VIDEO_FORGE_HYPER_PROJECT to a HyperFrames project folder to run the real render")
-class HyperframesRealTest(unittest.TestCase):
-    def test_render_real_project(self) -> None:
-        project = os.environ["VIDEO_FORGE_HYPER_PROJECT"]
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "rendered.mp4"
-            code, payload = _cli("render", project, str(out), "--quality", "draft", "--json")
-            self.assertEqual(code, 0, payload)
-            self.assertTrue(out.is_file() and out.stat().st_size > 0)
-            self.assertEqual(payload["bytes"], out.stat().st_size)
 
 
 if __name__ == "__main__":

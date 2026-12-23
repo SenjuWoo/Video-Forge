@@ -6,7 +6,7 @@ mirroring AssetForge, unless `--json` was given: then stderr stays empty and
 the envelope's `fix` and `next` carry the follow-up. `--help` and `--version`
 print text. JSON is indented on a terminal and compact otherwise.
 Exit codes: 0 ok, 2 usage, 3 input missing, 4 provider unavailable,
-5 doctor FAIL, 6 run failure.
+5 doctor or check FAIL, 6 run failure.
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import __version__, captions, inspection, media, providers
+from . import __version__, captions, composition, inspection, media, providers
 
 PROG = "videoforge"
 EXIT_CODES = {"0": "ok", "2": "usage", "3": "input missing", "4": "provider unavailable",
-              "5": "doctor FAIL", "6": "run failure"}
+              "5": "doctor or check FAIL", "6": "run failure"}
 
 # plan routing: synonyms a request may use for each command, and the concrete line to run next
 ROUTES: dict[str, tuple[str, str]] = {
@@ -50,7 +50,15 @@ ROUTES: dict[str, tuple[str, str]] = {
     "captions": ("transcribe transcript transcription add create generate subtitles subtitle srt vtt speech spoken "
                  "dialogue whisper text",
                  f"{PROG} captions SRC OUT.srt --json"),
-    "render": ("html css javascript animation animated motion graphics composition title card intro",
+    "compose": ("html composition project starter start scaffold template blank create write begin intro title card "
+                "lower third motion graphics animation",
+                f"{PROG} compose DIR --size 1080x1920 --json"),
+    "check": ("html composition project lint validate contrast overflow layout errors page before render",
+              f"{PROG} check PROJECT --json"),
+    "snapshot": ("html composition project stills preview look page before render",
+                 f"{PROG} snapshot PROJECT OUTDIR --json"),
+    "render": ("html css javascript animation animated motion graphics composition title card intro transparent "
+               "overlay alpha webm template variables",
                f"{PROG} render PROJECT OUT.mp4 --json"),
     "fetch": ("download youtube url link web online internet save yt-dlp",
               f"{PROG} fetch -- URL OUTDIR --json"),
@@ -169,7 +177,20 @@ def _dispatch(args: argparse.Namespace) -> int:
                                 max_duration=args.max_duration))
         return 0
     if command == "render":
-        _emit(media.render_project(Path(args.src), Path(args.out), args.quality))
+        _emit(composition.render(Path(args.src), Path(args.out), args.quality, fps=args.fps, variables=args.variables,
+                                 start=media.parse_time(args.start), end=media.parse_time(args.end),
+                                 allow_missing=args.allow_missing))
+        return 0
+    if command == "compose":
+        _emit(composition.compose(Path(args.outdir), size=args.size, duration=args.duration, fps=args.fps,
+                                  title=args.title, subtitle=args.subtitle))
+        return 0
+    if command == "check":
+        verdict = composition.check(Path(args.src), strict=args.strict, at=args.at)
+        _emit(verdict)
+        return 0 if verdict["ok"] else composition.CHECK_FAIL
+    if command == "snapshot":
+        _emit(composition.snapshot(Path(args.src), Path(args.outdir), frames=args.frames, at=args.at))
         return 0
     if command == "fetch":
         path, reason = providers.yt_dlp_path()
@@ -220,6 +241,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 SRC_HELP = "input clip (a video or audio file)"
+PROJECT_HELP = "HyperFrames project folder (its index.html is the composition)"
 CRF_HELP = f"x264 quality, lower is better (default {media.DEFAULT_CRF})"
 
 
@@ -336,14 +358,43 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--words", action="store_true", help="word-level timings: tighter cues (shorts-style captions)")
     _json_flag(p)
 
-    p = sub.add_parser("render", help="render an HTML composition (HyperFrames) to MP4")
-    p.add_argument("src", help="HyperFrames project folder (its index.html is the composition)")
-    p.add_argument("out", help="MP4 to write")
-    p.add_argument("--quality", default="standard", choices=["draft", "standard", "high"],
-                   help="HyperFrames render quality; draft is fastest (default standard)")
+    p = sub.add_parser("compose", help="write a starter HTML composition that passes check (needs no provider)")
+    p.add_argument("outdir", help="project folder to create; an existing index.html is never overwritten")
+    p.add_argument("--size", default="1080x1920", help="WxH in even pixels (default 1080x1920)")
+    p.add_argument("--duration", type=float, default=6.0, help="seconds, at least 3 (default 6)")
+    p.add_argument("--fps", default="30", help="frame rate, 1-240 or a ratio like 30000/1001 (default 30)")
+    p.add_argument("--title", default="Your title", help="headline text, also the template variable title")
+    p.add_argument("--subtitle", default="One line that says why it matters",
+                   help="second line, also the template variable subtitle")
     _json_flag(p)
 
-    p = sub.add_parser("fetch", help="download source footage with yt-dlp (the only network command)")
+    p = sub.add_parser("check", help="gate an HTML composition (HyperFrames): lint, missing files, overflow, contrast, "
+                       "dead stretches; exit 5 on FAIL")
+    p.add_argument("src", help=PROJECT_HELP)
+    p.add_argument("--strict", action="store_true", help="fail on warnings too")
+    p.add_argument("--at", help="look at these seconds, comma-separated (default: spread over the video)")
+    _json_flag(p)
+
+    p = sub.add_parser("snapshot", help="stills of an HTML composition and one labelled sheet, without rendering")
+    p.add_argument("src", help=PROJECT_HELP)
+    p.add_argument("outdir", help="folder for the PNG stills and contact-sheet.jpg (created if missing)")
+    p.add_argument("--frames", type=int, default=6, help="evenly spaced stills, 1-64 (default 6)")
+    p.add_argument("--at", help="exact seconds instead, comma-separated, e.g. 0.5,2,4.5")
+    _json_flag(p)
+
+    p = sub.add_parser("render", help="render an HTML composition (HyperFrames) to MP4, or MOV/WebM with transparency")
+    p.add_argument("src", help=PROJECT_HELP)
+    p.add_argument("out", help=".mp4, or .mov (ProRes 4444) / .webm (VP9) to keep a transparent background")
+    p.add_argument("--quality", default="standard", choices=["draft", "standard", "high"],
+                   help="HyperFrames render quality; draft is fastest (default standard)")
+    p.add_argument("--fps", help="frame rate, 1-240 or a ratio (default: the page's data-fps, else 30)")
+    p.add_argument("--variables", help="template values: a JSON file, or inline JSON; an undeclared name fails")
+    p.add_argument("--allow-missing", action="store_true",
+                   help="finish even if an image, video or font did not load (default: fail)")
+    _trim_flags(p)
+    _json_flag(p)
+
+    p = sub.add_parser("fetch", help="download source footage with yt-dlp")
     p.add_argument("url", help="http(s) URL; put it after -- so it is never read as an option")
     p.add_argument("outdir", help="folder to download into (created if missing)")
     p.add_argument("--playlist", action="store_true", help="download a whole playlist (default: one video)")

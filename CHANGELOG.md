@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.0 — 2026-12-23
+
+Titles, lower thirds and motion graphics from HTML, start to finish, for any agent.
+
+### Added
+
+- `compose DIR`: a starter HTML page at any size, with a title, a subtitle and motion. It needs no provider
+  and no network, and with its default text it passes `check --strict`.
+- `check PROJECT`: HyperFrames' lint, runtime, layout, contrast and craft checks as one short answer, errors
+  first, each with its element, second and fix. Exit 5 on FAIL. `--strict` fails on any warning; `--at`
+  picks the seconds.
+- `snapshot PROJECT OUTDIR`: stills and one labelled sheet without rendering. Files already in the folder
+  stay.
+- `render` writes `.mov` (ProRes 4444) and `.webm` (VP9) with transparency, and takes `--fps`,
+  `--variables` (template text from JSON), `--start` and `--end`.
+- `docs/COMPOSITIONS.md`: how to write a page, for any agent.
+
+### Changed
+
+- `render` fails when an image, video or font did not load. It used to report success with a hole in the
+  picture. `--allow-missing` brings that back.
+- `render` answers exit 3 for a folder without `index.html` (was 6), and writes its output only on success.
+- Exit code 5 now means "doctor or check FAIL".
+
+### Fixed
+
+- HyperFrames now uses the FFmpeg that `FFMPEG_EXE` names, checks for no updates, never updates itself and
+  leaves no process running.
+
 ## 0.4.0 — 2026-12-22
 
 Video an AI cannot watch can now be measured, and HDR and 4K sources keep their quality.

@@ -46,7 +46,11 @@ read-only); neither copies the other's code or installs anything.
 - **Burn captions in** (`burn`, or `--captions` on reframe/export) with libass — `shorts`, `classic` and
   `boxed` looks, or an `.ass` file's own styling.
 - **Thumbnails** — the most representative frame (or one at `--at`), crop-filled to any size.
-- **Render HTML compositions to MP4** through HyperFrames (timed HTML/CSS/JS scenes → deterministic video).
+- **Make titles, lower thirds and motion graphics from HTML** through HyperFrames: `compose` writes a
+  starter page, `check` gates it (missing files, cut-off text, platform safe areas, contrast, dead
+  stretches), `snapshot` shows frames without rendering, `render` makes the MP4, or a transparent MOV or
+  WebM. One page is a template: `--variables` fills in new text. A picture that did not load fails the
+  render instead of leaving a hole. How to write a page: [`docs/COMPOSITIONS.md`](docs/COMPOSITIONS.md).
 - **Fetch source footage** from an http(s) URL into a folder you name, through yt-dlp (one video per
   playlist URL unless `--playlist`; `--max-height`).
 - Every command speaks the same contract: one JSON document on stdout (usage errors included), plain
@@ -82,7 +86,9 @@ videoforge export clip.mp4 short.mp4 --preset shorts --json     # 9:16 + loudnes
 videoforge captions clip.mp4 clip.srt --words --max-chars 20 --lines 1 --json   # shorts-style cues
 videoforge export clip.mp4 short.mp4 --start 0:12 --end 0:41 --focus 0.3 --captions clip.srt --json
 videoforge thumbnail clip.mp4 thumb.jpg --size 1280x720 --json
-videoforge render ./my-composition ./title.mp4 --json           # HTML composition → MP4
+videoforge compose ./title --title "Hello" --json                # starter HTML page
+videoforge check ./title --json                                  # exit 5 lists what to fix
+videoforge render ./title ./title.mp4 --json                     # HTML composition → MP4
 ```
 
 Or from a clone: `python -m pip install .` then `videoforge doctor --json`, or run
@@ -104,7 +110,10 @@ uninstalled with `PYTHONPATH=src python -m videoforge doctor --json`.
 | `videoforge burn SRC CAPTIONS OUT [--style shorts\|classic\|boxed] [--font-size N] --json` | Burn SRT/VTT/ASS captions into the picture |
 | `videoforge thumbnail SRC OUT.png\|.jpg [--at T] [--size WxH] --json` | One still: representative or timed frame |
 | `videoforge captions SRC OUT.srt [--format srt\|vtt] [--words] [--max-chars 42] [--lines 2] [--language en] --json` | Timed captions via AssetForge's Whisper runtime, read-only |
-| `videoforge render PROJECT OUT.mp4 [--quality draft\|standard\|high] --json` | Render an HTML composition (HyperFrames) to MP4 |
+| `videoforge compose DIR [--size WxH] [--duration S] [--fps N] [--title T] [--subtitle T] --json` | Write a starter HTML composition; needs no provider |
+| `videoforge check PROJECT [--strict] [--at T,T] --json` | Gate a composition; exit 5 on FAIL, each finding with its element, second and fix |
+| `videoforge snapshot PROJECT OUTDIR [--frames N] [--at T,T] --json` | Stills and one labelled sheet, without rendering |
+| `videoforge render PROJECT OUT.mp4\|.mov\|.webm [--quality draft\|standard\|high] [--fps N] [--variables JSON\|FILE] [--start T --end T] [--allow-missing] --json` | Render a composition (HyperFrames); MOV and WebM keep transparency |
 | `videoforge fetch URL OUTDIR [--playlist] [--max-height N] --json` | Download source footage with yt-dlp (exit 4 when absent) |
 
 Times are seconds or `[hh:]mm:ss[.ms]`. `--crf` (default 18) sets x264 quality on every encode.
@@ -119,7 +128,7 @@ Times are seconds or `[hh:]mm:ss[.ms]`. `--crf` (default 18) sets x264 quality o
   the full agent runbook is [`AGENTS.md`](AGENTS.md), the release path
   [`docs/RELEASE.md`](docs/RELEASE.md).
 - Exit codes: `0` ok, `2` usage, `3` input missing, `4` provider unavailable,
-  `5` doctor FAIL, `6` run failure.
+  `5` doctor or check FAIL, `6` run failure.
 - FFmpeg-command output is H.264 yuv420p MP4 (or MOV) with `+faststart` (plays in browsers and
   platform players); every dimension is even. Outputs are written to a temporary sibling and moved
   into place only on success.
@@ -134,7 +143,7 @@ Times are seconds or `[hh:]mm:ss[.ms]`. `--crf` (default 18) sets x264 quality o
 | FFmpeg + ffprobe (libass for burn-in) | every media command | `FFMPEG_EXE` / `FFPROBE_EXE`, else beside ffmpeg / PATH |
 | yt-dlp | `fetch` only | `YTDLP_EXE`, else PATH — not installed by this forge |
 | Whisper (AssetForge speech runtime) | `captions` | AssetForge's speech-runtime interpreter + smoke-test marker, read-only |
-| HyperFrames | `render` only | `HYPERFRAMES_EXE`, else PATH — not installed by this forge; needs Node ≥22.19 + FFmpeg |
+| HyperFrames | `check`, `snapshot`, `render` | `HYPERFRAMES_EXE`, else PATH — not installed by this forge; needs Node ≥22.19 + FFmpeg |
 | Node.js | HyperFrames' npm entry point | `NODE_EXE`, else PATH |
 
 A missing optional provider is reported with its install hint; a job that needs it exits
@@ -154,7 +163,7 @@ is probed, and a wrong path makes the provider unavailable. See
 
 All media and provider commands are implemented and verified against generated clips (including rotated,
 anamorphic, HDR, silent and audio-only sources), a real 49-second spoken clip (segment and word timings),
-a real HTML-composition render, and a real URL fetch (end to end at 0.2.0; the hardened yt-dlp
+real HTML-composition checks, snapshots and renders, and a real URL fetch (end to end at 0.2.0; the hardened yt-dlp
 argument list is unit-tested). CI runs on
 Ubuntu (Python 3.11 and 3.14) and Windows (3.14). Release history lives in
 [`CHANGELOG.md`](CHANGELOG.md); progress and known gaps in [`STATE.md`](STATE.md);

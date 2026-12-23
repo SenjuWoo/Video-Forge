@@ -31,12 +31,12 @@ SPEECH_HINT = "assetforge audio-setup speech"
 NODE_HINT = "winget install OpenJS.NodeJS.LTS (HyperFrames needs Node >= 22.19), or set NODE_EXE"
 
 
-def first_line(argv: list[str], timeout: float = 30) -> str | None:
+def first_line(argv: list[str], timeout: float = 30, env: dict[str, str] | None = None) -> str | None:
     """First non-empty output line of a command that exits 0, else None."""
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, stdin=subprocess.DEVNULL,
+            timeout=timeout, stdin=subprocess.DEVNULL, env=env,
         )
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
@@ -193,12 +193,22 @@ def hyperframes_argv(path: str, args: list[str]) -> list[str]:
     return [str(p), *argv_args]
 
 
+def hyperframes_env() -> dict[str, str]:
+    """The environment of every HyperFrames child: no telemetry, update check, self-update or skill
+    install on someone else's behalf, and no warm process: its `check` and `snapshot` otherwise leave
+    Node and Chrome running for five minutes with the project folder locked. A value the user set stays."""
+    env = dict(os.environ)
+    for name in ("NO_TELEMETRY", "NO_UPDATE_CHECK", "NO_AUTO_INSTALL", "SKIP_SKILLS", "NO_WARM_CHECK"):
+        env.setdefault(f"HYPERFRAMES_{name}", "1")
+    return env
+
+
 def hyperframes_provider() -> dict:
     path, reason = _resolve("HYPERFRAMES_EXE", "hyperframes")
     version = None
     if path:
         try:
-            version = first_line(hyperframes_argv(path, ["--version"]))
+            version = first_line(hyperframes_argv(path, ["--version"]), env=hyperframes_env())
         except ValueError as exc:
             reason = str(exc)
         else:
@@ -214,9 +224,9 @@ def hyperframes_provider() -> dict:
         "version": version,
         "path": path,
         "reason": "" if available else reason,
-        "capabilities": ["video.html_render"],
-        "use": "videoforge render PROJECT OUT.mp4; needs Node >= 22.19 + FFmpeg, first render downloads "
-               "headless Chrome (~290 MB cache); detection never downloads",
+        "capabilities": ["video.html_render", "video.html_check", "video.html_snapshot"],
+        "use": "videoforge check, snapshot and render PROJECT; needs Node >= 22.19 + FFmpeg, the first run "
+               "downloads headless Chrome (~290 MB cache); detection never downloads",
         "install_hint": HYPERFRAMES_HINT,
     }
 

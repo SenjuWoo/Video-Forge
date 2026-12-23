@@ -2,6 +2,20 @@
 
 Policy choices that outlive one release. Newest first.
 
+## 2026-12-23 — 0.5.0
+
+- **HyperFrames stays a provider behind our contract, not a skill pack.** Any agent that can run a command
+  or speak MCP gets the same four commands; nothing is written to an agent's skill folder. What was
+  adopted, left alone or refused is in `docs/UPSTREAM-EVALUATIONS.md`.
+- **A render with a hole in it is a failure.** `render` fails when a file did not load; `--allow-missing`
+  opts out. `check --strict` counts every warning, whatever HyperFrames' own flag does.
+- **`check` FAIL is exit 5 with a normal answer,** as `doctor` FAIL is: the run worked, the page did not pass.
+  Exit 6 stays for a provider that broke.
+- **The starter uses CSS animation only.** No library, no CDN, no script timeline, so it renders offline.
+- **A provider leaves nothing running.** HyperFrames' warm process is switched off: it saves seconds per
+  check and costs a locked project folder.
+- `hyperframes init` is allowed with `--skip-skills` (supersedes "never", 2026-12-08); `compose` replaces it.
+
 ## 2026-12-22 — 0.4.0
 
 - **`inspect` measures, it does not judge.** Every finding is a number with a time; a hold or a
