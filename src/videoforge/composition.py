@@ -12,11 +12,13 @@ import contextlib
 import html
 import json
 import os
+import re
 import shutil
 import string
 import subprocess
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote
 
 from . import media, providers
 from .media import InputMissing, ProviderUnavailable, UsageError, VideoError
@@ -72,8 +74,13 @@ STARTER = string.Template("""<!doctype html>
 
 
 def _quoted(path: Path) -> str:
+    """A path for a `next` line: quoted unless every character is plain in cmd, PowerShell and sh."""
     text = str(path)
-    return f'"{text}"' if " " in text else text
+    return text if re.fullmatch(r"[\w./\\:-]+", text) else f'"{text}"'
+
+
+def _number(value: float) -> str:
+    return f"{value:.3f}".rstrip("0").rstrip(".")
 
 
 def _project(project: Path) -> Path:
@@ -86,7 +93,8 @@ def _project(project: Path) -> Path:
 
 
 def _fps(text: str) -> str:
-    rate = media._ratio(text)
+    # only the forms HyperFrames reads: it renders at 30 without a word when data-fps is anything else
+    rate = media._ratio(text) if re.fullmatch(r"[0-9]+(/[0-9]+)?", text) else None
     if rate is None or not 1 <= rate <= 240:
         raise UsageError(f"fps must be 1 to 240, e.g. 30 or 30000/1001, not {text!r}")
     return text
@@ -160,9 +168,8 @@ def compose(outdir: Path, *, size: str = "1080x1920", duration: float = 6.0, fps
     title_bottom, subtitle_top = (66, 35.5) if h > 1.5 * w else (52, 51)
     variables = [{"id": "title", "type": "string", "label": "Title", "default": title},
                  {"id": "subtitle", "type": "string", "label": "Subtitle", "default": subtitle}]
-    page.parent.mkdir(parents=True, exist_ok=True)
     media.write_text_atomic(page, STARTER.substitute(
-        w=w, h=h, fps=fps, duration=f"{duration:g}", sub_duration=f"{duration - 0.5:g}",
+        w=w, h=h, fps=fps, duration=_number(duration), sub_duration=_number(duration - 0.5),
         big=round(unit * 0.11), small=round(unit * 0.045), bar=max(4, round(unit * 0.02)),
         title_bottom=title_bottom, subtitle_top=subtitle_top, title=html.escape(title), subtitle=html.escape(subtitle),
         variables=html.escape(json.dumps(variables, ensure_ascii=False)),
@@ -193,7 +200,7 @@ def _finding(section: str, raw: dict, project: Path) -> dict:
 
 def check(project: Path, *, strict: bool = False, at: str | None = None) -> dict:
     """HyperFrames' lint, runtime, layout, contrast and craft checks as one short verdict."""
-    args = ["check", "--json", *(["--strict"] if strict else []), *(["--at", _times(at)] if at else [])]
+    args = ["check", "--json", *(["--strict"] if strict else []), *(["--at", _times(at)] if at is not None else [])]
     proc, doc, version = _run(args, _project(project), 900)
     if not doc or not isinstance(doc.get("lint"), dict):
         raise _failure("check", proc, doc)
@@ -214,8 +221,9 @@ def check(project: Path, *, strict: bool = False, at: str | None = None) -> dict
         result["findings_omitted"] = len(findings) - MAX_FINDINGS
     if doc.get("browserSkipped") or not samples:
         result["note"] = "no frame was looked at: fix the errors, then check again"
+    same = (" --strict" if strict else "") + (f" --at {at.replace(' ', '')}" if at else "")
     result["next"] = (f"videoforge snapshot {_quoted(project)} OUTDIR --json" if ok
-                      else f"videoforge check {_quoted(project)} --json")
+                      else f"videoforge check {_quoted(project)}{same} --json")
     return result
 
 
@@ -223,20 +231,21 @@ def snapshot(project: Path, outdir: Path, *, frames: int = 6, at: str | None = N
     """Stills of a composition plus one labelled sheet, without rendering it.
 
     HyperFrames deletes older stills from the folder it writes to, so it gets a folder of its own
-    and only the new files move into OUTDIR.
+    and only the new files move into OUTDIR, replacing stills of the same name and nothing else.
     """
     if not 1 <= frames <= 64:
         raise UsageError(f"frames must be 1 to 64, not {frames}")
     if outdir.exists() and not outdir.is_dir():
         raise UsageError(f"{outdir} is a file; snapshot writes into a folder")
-    pick = ["--at", _times(at), "--no-end"] if at else ["--frames", str(frames)]
+    pick = ["--at", _times(at), "--no-end"] if at is not None else ["--frames", str(frames)]
     out_abs = Path(os.path.abspath(outdir))
+    _project(project)
+    media.make_folder(out_abs)
     with tempfile.TemporaryDirectory(prefix="videoforge-snap-") as tmp:
-        proc, doc, version = _run(["snapshot", "--json", "--output", tmp, *pick], _project(project), 900)
+        proc, doc, version = _run(["snapshot", "--json", "--output", tmp, *pick], project, 900)
         shots = (doc or {}).get("frames") or []
         if proc.returncode != 0 or not shots:
             raise _failure("snapshot", proc, doc)
-        out_abs.mkdir(parents=True, exist_ok=True)
 
         def keep(path: str) -> str:
             return str(shutil.move(path, out_abs / Path(path).name))
@@ -253,15 +262,39 @@ def _variables(text: str) -> dict:
     if text.lstrip().startswith("{"):
         raw = text
     else:
+        if not text.strip():
+            raise UsageError("--variables is empty; give a JSON file or an inline JSON object")
         media._require_input(Path(text))
-        raw = Path(text).read_text(encoding="utf-8-sig")
+        data = Path(text).read_bytes()
+        # Windows PowerShell's Out-File and > write UTF-16
+        encoding = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+        try:
+            raw = data.decode(encoding)
+        except UnicodeDecodeError:
+            raise UsageError(f"{text} is not UTF-8 or UTF-16 text; save it as UTF-8") from None
+
+    def refuse(name: str):
+        raise ValueError(f"{name} is not JSON")
+
     try:
-        values = json.loads(raw)
+        values = json.loads(raw, parse_constant=refuse)
     except ValueError as exc:
         raise UsageError(f"--variables is not valid JSON: {exc}") from None
     if not isinstance(values, dict):
         raise UsageError('--variables takes one JSON object, e.g. {"title": "Hello"}')
     return values
+
+
+def _used_by_page(project: Path, out_abs: Path) -> bool:
+    """True when the output would replace a file the composition itself is made of."""
+    if not (out_abs.is_file() and out_abs.is_relative_to(os.path.abspath(project))):
+        return False
+    for page in (p for pattern in ("*.html", "*.css", "*.js", "*.json") for p in project.rglob(pattern)):
+        if not {"node_modules", ".hyperframes"} & set(page.relative_to(project).parts):
+            with contextlib.suppress(OSError):
+                if out_abs.name in unquote(page.read_text(encoding="utf-8", errors="replace")):
+                    return True
+    return False
 
 
 def render(project: Path, out: Path, quality: str = "standard", *, fps: str | None = None,
@@ -282,19 +315,20 @@ def render(project: Path, out: Path, quality: str = "standard", *, fps: str | No
         raise UsageError(f"--end ({end:g}) must be after --start ({start:g})")
     args = ["render", "--json", "--format", FORMATS[suffix], "--quality", quality,
             "--best-effort" if allow_missing else "--no-best-effort"]
-    if fps:
+    if fps is not None:
         args += ["--fps", _fps(fps)]
     for flag, value in (("--start", start), ("--end", end)):
         if value is not None:
             args += [flag, str(value)]
     _project(project)
-    values = _variables(variables) if variables else None
-    out_abs = Path(os.path.abspath(out))
-    out_abs.parent.mkdir(parents=True, exist_ok=True)
+    values = _variables(variables) if variables is not None else None
+    if _used_by_page(project, Path(os.path.abspath(out))):
+        raise UsageError(f"{out} is a file this composition uses; choose another output (it would be destroyed)")
+    out_abs = media.output_path(out)
     with tempfile.TemporaryDirectory(prefix="videoforge-vars-") as tmp, media._atomic(out_abs) as part:
         if values is not None:  # a file: no argument-length limit, no quoting
             file = Path(tmp) / "variables.json"
-            file.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
+            file.write_text(json.dumps(values), encoding="utf-8")
             args += ["--variables-file", str(file), "--strict-variables"]
         proc, doc, version = _run([*args, "--output", str(part)], project, 3600)
         if proc.returncode != 0:

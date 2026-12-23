@@ -115,9 +115,18 @@ class ComposeTest(unittest.TestCase):
         self.assertNotIn("http", text)  # nothing to download
         self.assertIn('check "', doc["next"])  # the folder has a space
 
+    def test_clips_end_with_the_video_and_next_is_quoted(self) -> None:
+        _, page, _ = self._page("--duration", "1000.125")
+        self.assertEqual(page.tags["root"]["data-duration"], "1000.125")
+        clip = page.tags["subtitle"]
+        self.assertEqual(float(clip["data-start"]) + float(clip["data-duration"]), 1000.125)
+        self.assertEqual(composition._quoted(Path("a&b")), '"a&b"')
+        self.assertEqual(composition._quoted(Path("plain-1.mp4")), "plain-1.mp4")
+
     def test_never_overwrites_and_checks_numbers(self) -> None:
         self._page()
-        for extra in ((), ("--size", "1081x1920"), ("--duration", "0.5"), ("--duration", "nan"), ("--fps", "0")):
+        for extra in ((), ("--size", "1081x1920"), ("--duration", "0.5"), ("--duration", "nan"), ("--fps", "0"),
+                      ("--fps", "60:1"), ("--fps", "+30"), ("--fps", "1_0"), ("--fps", "")):
             target = self.dir / ("p" if not extra else "q")
             code, doc = _cli("compose", str(target), *extra, "--json")
             self.assertEqual((code, doc["error"]["kind"]), (2, "usage"), extra)
@@ -172,6 +181,11 @@ class WrapperTest(unittest.TestCase):
         self.assertNotIn("time", doc["findings"][1])  # lint has no time
         self.assertEqual(self.call()["args"][-2:], ["--at", "0.5,62.0"])
 
+    def test_next_after_a_fail_asks_the_same_question(self) -> None:
+        self.reply(_report(layout=_part({"code": "w", "severity": "warning", "message": "m"}) | {"samples": [1]}))
+        _, doc = _cli("check", str(self.project), "--strict", "--at", "1,2", "--json")
+        self.assertTrue(doc["next"].endswith('" --strict --at 1,2 --json'), doc["next"])
+
     def test_strict_fails_on_a_warning_hyperframes_lets_through(self) -> None:
         self.reply(_report(layout=_part({"code": "outside_safe_zone", "severity": "warning", "message": "m"})
                            | {"samples": [1]}))
@@ -215,6 +229,30 @@ class WrapperTest(unittest.TestCase):
         self.assertEqual(_cli("render", str(self.project), str(out), "--allow-missing", "--json")[0], 0)
         self.assertIn("--best-effort", self.call()["args"])
 
+    def test_render_never_replaces_a_file_the_page_uses(self) -> None:
+        self.reply({})
+        clip = self.project / "footage.mp4"
+        clip.write_bytes(b"source")
+        old = self.project / "old render.mp4"
+        old.write_bytes(b"old")
+        page = self.project / "index.html"
+        page.write_text(page.read_text(encoding="utf-8").replace("</body>", '<video src="footage.mp4"></video></body>'),
+                        encoding="utf-8")
+        code, doc = _cli("render", str(self.project), str(clip), "--json")
+        self.assertEqual((code, doc["error"]["kind"], clip.read_bytes()), (2, "usage", b"source"))
+        self.assertEqual(_cli("render", str(self.project), str(old), "--json")[0], 0)  # a second take is normal
+
+    def test_variables_file_from_windows_powershell(self) -> None:
+        self.reply({})
+        file = self.dir / "v.json"
+        out = str(self.dir / "o.mp4")
+        file.write_text('{"title": "Größe"}', encoding="utf-16")  # `... | Out-File v.json`
+        self.assertEqual(_cli("render", str(self.project), out, "--variables", str(file), "--json")[0], 0)
+        self.assertEqual(self.call()["values"], {"title": "Größe"})
+        file.write_text('{"title": "Größe"}', encoding="cp1252")
+        code, doc = _cli("render", str(self.project), out, "--variables", str(file), "--json")
+        self.assertEqual((code, doc["error"]["kind"]), (2, "usage"))
+
     def test_render_passes_variables_span_and_format(self) -> None:
         self.reply({})
         file = self.dir / "v.json"
@@ -233,11 +271,21 @@ class WrapperTest(unittest.TestCase):
 
     def test_bad_arguments_never_start_the_provider(self) -> None:
         project, out = str(self.project), str(self.dir / "o.mp4")
+        (self.dir / "folder.mp4").mkdir()
         for args, code in ((("render", project, str(self.dir / "o.gif")), 2),
                            (("render", project, out, "--fps", "999"), 2),
                            (("render", project, out, "--start", "3", "--end", "2"), 2),
                            (("render", project, out, "--variables", "[1]"), 3),
                            (("render", project, out, "--variables", "{nope}"), 2),
+                           (("render", project, out, "--variables", '{"n": NaN}'), 2),
+                           (("render", project, out, "--variables", ""), 2),
+                           (("render", project, out, "--fps", ""), 2),
+                           (("render", project, out, "--fps", "30:1"), 2),
+                           (("render", project, str(self.dir / "fake.mjs" / "o.mp4")), 2),
+                           (("render", project, str(self.dir / "folder.mp4")), 2),
+                           (("snapshot", project, str(self.dir / "fake.mjs" / "s")), 2),
+                           (("compose", str(self.dir / "fake.mjs")), 2),
+                           (("check", project, "--at", ""), 2),
                            (("render", str(self.dir), out), 3),
                            (("check", str(self.dir / "none")), 3),
                            (("check", project, "--at", "1,,2"), 2),

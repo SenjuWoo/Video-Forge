@@ -188,15 +188,30 @@ def _same_file(a: Path, b: Path) -> bool:
     return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
 
 
+def make_folder(path: Path) -> None:
+    """Create a folder for output; a file in the way is the caller's mistake, not a crash."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except (FileExistsError, NotADirectoryError):
+        raise UsageError(f"cannot create the folder {path}: a file is in the way") from None
+
+
+def output_path(out: Path) -> Path:
+    """An output file's absolute path, its folder created."""
+    out_abs = Path(os.path.abspath(out))
+    if out_abs.is_dir():
+        raise UsageError(f"{out} is a folder; name the file to write")
+    make_folder(out_abs.parent)
+    return out_abs
+
+
 def _output(src: Path, out: Path, suffixes, what: str) -> Path:
     """Validate an output path and return it absolute (parent created)."""
     if out.suffix.lower() not in suffixes:
         raise UsageError(f"{what} must end in {', '.join(suffixes)}, not {out.name!r}")
     if _same_file(src, out):
         raise UsageError(f"output {out} is the input file; choose another path (the source would be destroyed)")
-    out_abs = Path(os.path.abspath(out))
-    out_abs.parent.mkdir(parents=True, exist_ok=True)
-    return out_abs
+    return output_path(out)
 
 
 @contextlib.contextmanager
@@ -213,7 +228,7 @@ def _atomic(out_abs: Path) -> Iterator[Path]:
 
 
 def write_text_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    make_folder(path.parent)
     tmp = path.with_name(f".{path.name}.vf{os.getpid()}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
@@ -817,7 +832,7 @@ def fetch(provider_path: str, url: str, outdir: Path, *, playlist: bool = False,
     if max_height is not None and max_height <= 0:
         raise UsageError(f"max height must be a positive number of pixels, not {max_height}")
     outdir = Path(os.path.abspath(outdir))
-    outdir.mkdir(parents=True, exist_ok=True)
+    make_folder(outdir)
     template = str(outdir / "%(title).200B [%(id)s].%(ext)s")
     cmd = [provider_path, "--yes-playlist" if playlist else "--no-playlist",
            "--print", "after_move:filepath", "-o", template]

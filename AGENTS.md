@@ -53,13 +53,13 @@ lists them with their second; `--sheet` puts the span's frames in one timed pict
   AssetForge); with `--json` stderr stays empty.
 - Exit codes: `0` ok, `2` usage, `3` input missing, `4` provider unavailable,
   `5` doctor or check FAIL, `6` run failure.
-- FFmpeg video output is H.264 yuv420p MP4/MOV, `+faststart`, even dimensions. Every output is
-  written beside its target and moved into place on success; the input is never overwritten.
+- FFmpeg video output is H.264 yuv420p MP4/MOV, `+faststart`, even dimensions. A video is
+  written beside its target and moved into place on success; one that is the input is refused.
 - Geometry comes from the decoded frame (autorotation and SAR applied), not stored sizes.
 - HDR sources (HLG phones, PQ) become BT.709 SDR; the answer names `source_hdr`.
 - `export` reports loudness before and after plus the normalisation used; do not claim
   -14 LUFS without that pair.
-- Network: only `fetch`, and fonts/CDN scripts a composition names (check, snapshot, render).
+- Network: only `fetch`, and HyperFrames (fonts/CDN scripts a page names; Chrome on first run).
 - MCP: `python forge_mcp.py` is an opt-in stdio bridge (tools plan / capabilities /
   doctor / run), never auto-started. `tests/test_agent_contract.py` holds this contract.
 

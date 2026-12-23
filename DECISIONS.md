@@ -11,7 +11,7 @@ Policy choices that outlive one release. Newest first.
   opts out. `check --strict` counts every warning, whatever HyperFrames' own flag does.
 - **`check` FAIL is exit 5 with a normal answer,** as `doctor` FAIL is: the run worked, the page did not pass.
   Exit 6 stays for a provider that broke.
-- **The starter uses CSS animation only.** No library, no CDN, no script timeline, so it renders offline.
+- **The starter uses CSS animation only.** No library, no CDN, no script timeline: the page names nothing on the network.
 - **A provider leaves nothing running.** HyperFrames' warm process is switched off: it saves seconds per
   check and costs a locked project folder.
 - `hyperframes init` is allowed with `--skip-skills` (supersedes "never", 2026-12-08); `compose` replaces it.

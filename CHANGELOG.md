@@ -11,8 +11,8 @@ Titles, lower thirds and motion graphics from HTML, start to finish, for any age
 - `check PROJECT`: HyperFrames' lint, runtime, layout, contrast and craft checks as one short answer, errors
   first, each with its element, second and fix. Exit 5 on FAIL. `--strict` fails on any warning; `--at`
   picks the seconds.
-- `snapshot PROJECT OUTDIR`: stills and one labelled sheet without rendering. Files already in the folder
-  stay.
+- `snapshot PROJECT OUTDIR`: stills and one labelled sheet without rendering. It replaces stills of the
+  same name in the folder and touches nothing else.
 - `render` writes `.mov` (ProRes 4444) and `.webm` (VP9) with transparency, and takes `--fps`,
   `--variables` (template text from JSON), `--start` and `--end`.
 - `docs/COMPOSITIONS.md`: how to write a page, for any agent.
@@ -21,11 +21,14 @@ Titles, lower thirds and motion graphics from HTML, start to finish, for any age
 
 - `render` fails when an image, video or font did not load. It used to report success with a hole in the
   picture. `--allow-missing` brings that back.
-- `render` answers exit 3 for a folder without `index.html` (was 6), and writes its output only on success.
+- `render` answers exit 3 for a folder without `index.html` (was 6), writes its output only on success, and refuses to
+  replace a file the page uses.
 - Exit code 5 now means "doctor or check FAIL".
 
 ### Fixed
 
+- An output path that runs through a file, or names a folder, is a usage error (exit 2) in every command. It
+  was reported as an internal error.
 - HyperFrames now uses the FFmpeg that `FFMPEG_EXE` names, checks for no updates, never updates itself and
   leaves no process running.
 

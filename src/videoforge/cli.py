@@ -377,7 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("snapshot", help="stills of an HTML composition and one labelled sheet, without rendering")
     p.add_argument("src", help=PROJECT_HELP)
-    p.add_argument("outdir", help="folder for the PNG stills and contact-sheet.jpg (created if missing)")
+    p.add_argument("outdir", help="folder for frame-*.png and contact-sheet.jpg (same names are replaced)")
     p.add_argument("--frames", type=int, default=6, help="evenly spaced stills, 1-64 (default 6)")
     p.add_argument("--at", help="exact seconds instead, comma-separated, e.g. 0.5,2,4.5")
     _json_flag(p)
