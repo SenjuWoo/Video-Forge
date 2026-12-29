@@ -9,10 +9,10 @@ Release steps: `docs/RELEASE.md`.
   platform exports, captions (timed + burned in), thumbnails, HTML compositions
   (compose, check, snapshot, render), yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
 - **Version:** 0.5.1, released. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
-- **Last released:** `v0.5.0` @ `4d15a0f` (2026-12-23): `ci` and `codeql` green on that SHA, no open alerts,
-  asset `Video-Forge-0.5.0.zip` sha256 `d5096fae...426978` verified after download and run from the
-  extracted zip (`check --strict` PASS), installed here, doctor PASS. The installed runtime is this
-  checkout (`.venv` `.pth` to `src`); no skill copies. Rollback zip: 0.4.0.
+- **Last released:** `v0.5.1` @ `bba11e2` (2026-12-29): `ci` (run 52637536239) and `codeql` (52637536173) green on that SHA,
+  no open alerts, asset `Video-Forge-0.5.1.zip` sha256
+  `d04f5eb5535b971f0ec3a6fe34a1fb0a9fdb8594fe54d87f290ff570daba3078` equal after download, installed here,
+  doctor PASS. The installed runtime is this checkout (`.venv` `.pth` to `src`); no skill copies. Rollback zip: 0.5.0.
 
 ## Map
 

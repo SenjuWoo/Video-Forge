@@ -5,7 +5,7 @@ tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
 Version: 0.5.1
-Commit: fa1f8928e84e
+Commit: bba11e23d50a
 Date: 2026-12-29
 Assessor: claude-opus-5-6, build pass on a PC at 100 % CPU, plus an independent verifier pass (Sonnet) on 3abd3d4: FAIL with nine findings, all fixed in 7be067c with tests that failed before
 Verdict: usable-with-gaps
