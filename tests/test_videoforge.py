@@ -414,17 +414,50 @@ class ProvidersTest(unittest.TestCase):
 
         def fake_run(cmd, timeout=0, cwd=None):
             seen["cmd"] = cmd
-            return ""
+            return subprocess.CompletedProcess(cmd, 0, "", "")
 
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(media, "_run", fake_run):
+        node = {"path": "C:/node/node.exe", "version": "v26.1.0"}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(media, "_run_proc", fake_run), \
+                mock.patch.object(media, "_run", return_value="--js-runtimes RUNTIME"), \
+                mock.patch.object(providers, "node_provider", return_value=node):
             result = media.fetch("yt-dlp", "https://example.com/watch?v=1", Path(tmp), max_height=720,
                                  ffmpeg="ffmpeg-bin")
         cmd = seen["cmd"]
+        self.assertEqual(cmd[cmd.index("--js-runtimes") + 1], "node:C:/node/node.exe")
+        self.assertEqual(cmd[cmd.index("--encoding") + 1], "utf-8")
         self.assertEqual(cmd[-2:], ["--", "https://example.com/watch?v=1"])
         self.assertIn("--no-playlist", cmd)
         self.assertEqual(cmd[cmd.index("--ffmpeg-location") + 1], "ffmpeg-bin")
         self.assertIn("bv*[height<=720]+ba/b[height<=720]", cmd)
         self.assertEqual(result["files"], [])
+
+    def test_fetch_names_what_went_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(providers, "node_provider", return_value={}):
+            there = Path(tmp) / "What is this？ Café ｜ Part 1.mp4"
+            there.write_bytes(b"x")
+            gone = Path(tmp) / "gone.mp4"
+            for printed, count in (([there, gone], 2), ([gone], None)):
+                done = subprocess.CompletedProcess([], 0, "\n".join(map(str, printed)), "WARNING: [youtube] formats may be missing\n")
+                with mock.patch.object(media, "_run_proc", return_value=done):
+                    if count is None:
+                        with self.assertRaisesRegex(media.VideoError, "not there"):
+                            media.fetch("yt-dlp", "https://example.com/1", Path(tmp))
+                        continue
+                    result = media.fetch("yt-dlp", "https://example.com/1", Path(tmp))
+                self.assertEqual(len(result["warnings"]), count)
+                self.assertTrue(Path(result["files"][0]).is_file())
+
+    def test_only_bt709_video_is_left_as_it_is(self) -> None:
+        def step(**meta):
+            return media.bt709_filter({"width": 1920, "height": 1080, "pix_fmt": "yuv420p", "color_space": "bt709",
+                                       "color_range": "tv", **meta})
+
+        self.assertIsNone(step())
+        self.assertIsNone(step(color_space=None, color_range=None))
+        self.assertIn("yuv444p", step(pix_fmt="gbrp", color_space="gbr"))
+        self.assertIn("yuv444p", step(pix_fmt="bgra", color_space=None))
+        self.assertTrue(step(width=720, height=480, color_space="unknown").startswith("setparams=colorspace=smpte170m,"))
+        self.assertIn("out_range=tv", step(pix_fmt="yuvj420p", color_range="pc"))
 
 
 class CliContractTest(unittest.TestCase):

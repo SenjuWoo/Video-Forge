@@ -86,7 +86,7 @@ CAPTION_STYLES = {
 }
 
 _PROBE_ENTRIES = (
-    "stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_transfer,duration,r_frame_rate,"
+    "stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,color_transfer,color_space,color_range,duration,r_frame_rate,"
     "avg_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:"
     "stream_side_data=rotation:stream_tags=rotate:format=duration,size,bit_rate,format_name"
 )
@@ -372,6 +372,7 @@ def info(ffmpeg: str, src: Path) -> dict:
             "width": width, "height": height,
             "fps": round(float(fps), 6) if fps else None,
             "codec": v.get("codec_name"), "pix_fmt": v.get("pix_fmt"),
+            "color_space": v.get("color_space"), "color_range": v.get("color_range"),
             "display_width": disp_w, "display_height": disp_h,
             "rotation": rotation, "sar": f"{sar.numerator}:{sar.denominator}",
             "avg_fps": round(float(avg), 6) if avg else None,
@@ -523,6 +524,27 @@ def sdr_filter(ffmpeg: str, meta: dict) -> str | None:
             "tonemap=mobius:param=0.5:peak=4.93:desat=0,zscale=t=bt709:m=bt709:p=bt709:r=tv,format=yuv420p")
 
 
+BT709 = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv"
+
+
+def bt709_filter(meta: dict) -> str | None:
+    """The step that turns any other SDR source into BT.709 limited range, before anything else touches it;
+    None for footage that already is. FFmpeg converts RGB, GIF and screen recordings with the BT.601 matrix
+    when nobody names one, and players and YouTube read an untagged H.264 file as BT.709: red shifts to orange.
+    """
+    pix = str(meta.get("pix_fmt") or "")
+    space, full = meta.get("color_space"), meta.get("color_range") == "pc" or pix.startswith("yuvj")
+    known = space not in (None, "", "unknown", "unspecified", "reserved")
+    rgb = pix.startswith(("rgb", "bgr", "gbr", "argb", "abgr", "0rgb", "pal", "x2")) or space in ("gbr", "rgb")
+    if not rgb and not known:       # untagged video: the matrix its size was made with
+        space = "bt709" if min(meta["width"], meta["height"]) >= 720 else "smpte170m"
+    if not rgb and space == "bt709" and not full:
+        return None
+    guess = "" if rgb or known else f"setparams=colorspace={space},"
+    chroma = "yuv444p" if rgb or "444" in pix else "yuv420p"
+    return f"{guess}scale=out_color_matrix=bt709:out_range=tv,format={chroma},{BT709}"
+
+
 def _preset_size(meta: dict, spec: dict, fit: str) -> tuple[int, int]:
     """The preset's size, or the largest of its `tiers` this source fills without being enlarged."""
     w, h = meta["display_width"], meta["display_height"]
@@ -563,8 +585,11 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
                                   hint="use a full FFmpeg build (winget install Gyan.FFmpeg) or set FFMPEG_EXE")
     pre, post = trim
     offset = _seek_seconds(pre)
-    if tone := sdr_filter(ffmpeg, meta):
+    if tone := sdr_filter(ffmpeg, meta) or bt709_filter(meta):
         vf = f"{tone},{vf}"
+    vf = f"{vf},{BT709}"
+    # A stuck FFmpeg must end some day; a slow one must not: 4K on an old PC runs at a tenth of real time.
+    limit = max(3600.0, 120.0 * float(meta.get("duration") or 0))
     with contextlib.ExitStack() as stack:
         cwd = burn_in = None
         if captions is not None:
@@ -604,14 +629,14 @@ def _encode(ffmpeg: str, src: Path, out_abs: Path, meta: dict, vf: str, *, af: s
             return [*cmd, *X264, "-crf", str(crf), "-movflags", "+faststart",
                     "-f", VIDEO_SUFFIXES[out_abs.suffix.lower()], str(tmp)]
 
-        stderr = _run_proc(command(True), cwd=cwd).stderr
+        stderr = _run_proc(command(True), limit, cwd).stderr
         if not _has_video(ffmpeg, tmp):
             if not offset:
                 raise VideoError("FFmpeg wrote no video frames for this clip",
                                  hint="check the source with `videoforge info`; it may be damaged")
             # Input seeking on streams without a usable index (MPEG-TS with sparse keyframes) can
             # land past the only keyframe and decode nothing; seeking after decode is exact.
-            stderr = _run_proc(command(False), cwd=cwd).stderr
+            stderr = _run_proc(command(False), limit, cwd).stderr
             if not _has_video(ffmpeg, tmp):
                 raise VideoError(f"FFmpeg wrote no video frames after --start {offset:g}",
                                  hint="the source may be damaged near that point; try another --start")
@@ -833,22 +858,39 @@ def fetch(provider_path: str, url: str, outdir: Path, *, playlist: bool = False,
         raise UsageError(f"max height must be a positive number of pixels, not {max_height}")
     outdir = Path(os.path.abspath(outdir))
     make_folder(outdir)
+    # yt-dlp answers a pipe in the console's code page: a title with ?, accents or emoji came back as a path
+    # that does not exist. Its YouTube reader needs a JavaScript runtime and only looks for Deno by itself.
     template = str(outdir / "%(title).200B [%(id)s].%(ext)s")
     cmd = [provider_path, "--yes-playlist" if playlist else "--no-playlist",
-           "--print", "after_move:filepath", "-o", template]
+           "--encoding", "utf-8", "--print", "after_move:filepath", "-o", template]
+    node = providers.node_provider()
+    major = re.match(r"v?(\d+)", str(node.get("version") or ""))
+    if node.get("path") and major and int(major[1]) >= 22 and "--js-runtimes" in _run([provider_path, "--help"], timeout=120):
+        cmd += ["--js-runtimes", f"node:{node['path']}"]
     if ffmpeg:
         cmd += ["--ffmpeg-location", ffmpeg]
     if max_height:
         cmd += ["-f", f"bv*[height<={max_height}]+ba/b[height<={max_height}]"]
-    stdout = _run([*cmd, "--", url], timeout=6 * 3600)
-    files = [line.strip() for line in stdout.splitlines() if line.strip()]
+    proc = _run_proc([*cmd, "--", url], timeout=6 * 3600)
+    files = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    warnings = [line.strip() for line in proc.stderr.splitlines() if line.startswith("WARNING")][:10]
+    missing = [name for name in files if not Path(name).is_file()]
+    if files and len(missing) == len(files):
+        raise VideoError(f"yt-dlp finished, but the file it names is not there: {missing[0]}", hint=f"look in {outdir}")
+    warnings += [f"yt-dlp named a file that is not there: {name}" for name in missing]
     media = []
     if ffmpeg:
         for name in files:
+            if name in missing:
+                continue
             try:
                 probe = info(ffmpeg, Path(name))
-            except VideoError:
+            except VideoError as exc:
+                warnings.append(f"{Path(name).name} could not be read: {exc}")
                 continue
             keys = ("path", "width", "height", "fps", "duration", "codec", "audio", "bytes")
             media.append({k: probe[k] for k in keys})
-    return {"url": url, "outdir": str(outdir), "files": files, "media": media, "playlist": playlist}
+    result = {"url": url, "outdir": str(outdir), "files": files, "media": media, "playlist": playlist}
+    if warnings:
+        result["warnings"] = warnings
+    return result

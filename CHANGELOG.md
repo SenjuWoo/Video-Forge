@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.1 — 2026-12-29
+
+### Fixed
+
+- `fetch` finds the file it downloaded when the title holds `?`, `:`, `|`, quotes, accents or emoji. It used
+  to answer with a path that does not exist and no error.
+- `fetch` hands yt-dlp the installed Node.js (22 or newer), which YouTube needs: without it formats were
+  missing and nothing said so. yt-dlp's own warnings are now in `warnings`.
+- Colours stay the same for RGB clips, GIFs, screen recordings, full-range video and untagged SD footage.
+  They came out in the wrong colour matrix and without a tag, so players and YouTube showed shifted reds and
+  greens. Every export is now BT.709 and says so.
+- An export or render that takes longer than an hour is no longer cut off without a result.
+
 ## 0.5.0 — 2026-12-23
 
 Titles, lower thirds and motion graphics from HTML, start to finish, for any agent.

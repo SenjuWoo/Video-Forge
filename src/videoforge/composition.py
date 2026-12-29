@@ -330,7 +330,7 @@ def render(project: Path, out: Path, quality: str = "standard", *, fps: str | No
             file = Path(tmp) / "variables.json"
             file.write_text(json.dumps(values), encoding="utf-8")
             args += ["--variables-file", str(file), "--strict-variables"]
-        proc, doc, version = _run([*args, "--output", str(part)], project, 3600)
+        proc, doc, version = _run([*args, "--output", str(part)], project, 12 * 3600)
         if proc.returncode != 0:
             exc = _failure("render", proc, doc)
             if "media_load_failed" in str(exc):
