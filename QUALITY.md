@@ -4,15 +4,16 @@ How good the current version really is, scored from evidence. "Done" means the
 tasks are finished; this file says whether the result is good. Re-assess after
 every release or any change that touches what is scored here.
 
-Version: 0.5.0
-Commit: fef4b0d45736
-Date: 2026-12-23
+Version: 0.5.1
+Commit: fa1f8928e84e
+Date: 2026-12-29
 Assessor: claude-opus-5-6, build pass on a PC at 100 % CPU, plus an independent verifier pass (Sonnet) on 3abd3d4: FAIL with nine findings, all fixed in 7be067c with tests that failed before
 Verdict: usable-with-gaps
 Bar: a stranger-ready editorial finishing CLI for agents: correct framing on real-world sources (phone rotation, anamorphic), honest platform loudness, readable captions, a contract that never breaks (JSON on every path, a runnable next command on every error), CI green on the tagged SHA, a hash-verified release zip built by the release path
 
 | Dimension | Score | Evidence |
 |---|---|---|
+| Colours, fetch and long exports (0.5.1) | 4 | run: red as RGB and GIF, green as untagged SD and red as full-range MJPEG through `reframe`: BT.709 values within 1 of the target and all four colour tags set, where 0.5.0 wrote `unknown`; cmd: new tests for the fetch arguments and a file that is not there. Not checked: a real YouTube download on this version. |
 | Works as asked (every requested feature, end to end) | 4 | cmd: 95 tests OK, the 2 env-gated ones run for real (Whisper on a spoken clip; HyperFrames 0.10.63 compose, check --strict, snapshot, render); run: on a full CPU the gated HyperFrames test, 14 s at 60 fps (840 frames, no gap or repeat), WebM and ProRes with alpha; run: compose and check over the MCP bridge; run: title over footage with its sound kept, GSAP page with music, transparent WebM with template text |
 | Output quality (look, feel, sound, craft against the bar) | 4 | seen: starter page in 9:16 and 16:9 as snapshots, title over footage as an inspect sheet; run: default starter passes check --strict in 9:16, 16:9 and 1:1, inspect finds nothing frozen; HDR, geometry and loudness as measured for 0.4.0 (code unchanged, suite green) |
 | Robustness (errors, edge cases, bad input, other mods/apps) | 4 | run: missing image, undeclared variable, empty folder, low contrast each answer with their own exit code and next step; run: a render that stood still for 11 minutes on a full CPU now finishes in 137 s; run: no process left and stills already in the folder kept; not tested: very long compositions, variable-frame-rate phone clips, Dolby Vision |

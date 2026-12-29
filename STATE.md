@@ -1,12 +1,14 @@
 # State
 
+Latest change, 0.5.1 (2026-12-29): see the top of `CHANGELOG.md`; evidence in `QUALITY.md`. The open rows of the audit of that day are in the bundle's `PLAN.md` (T01).
+
 Current truth only. Release history: `CHANGELOG.md` + git tags. Open work: `PLAN.md`.
 Release steps: `docs/RELEASE.md`.
 
 - **Goal:** editorial video finishing for coding agents: probe, reframe, loudness,
   platform exports, captions (timed + burned in), thumbnails, HTML compositions
   (compose, check, snapshot, render), yt-dlp ingest; one JSON document per command, stdlib-only Python 3.11+.
-- **Version:** 0.5.0, released. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
+- **Version:** 0.5.1, released. Public repo https://github.com/SenjuWoo/Video-Forge (MIT).
 - **Last released:** `v0.5.0` @ `4d15a0f` (2026-12-23): `ci` and `codeql` green on that SHA, no open alerts,
   asset `Video-Forge-0.5.0.zip` sha256 `d5096fae...426978` verified after download and run from the
   extracted zip (`check --strict` PASS), installed here, doctor PASS. The installed runtime is this
