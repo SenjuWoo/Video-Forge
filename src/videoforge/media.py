@@ -865,7 +865,8 @@ def fetch(provider_path: str, url: str, outdir: Path, *, playlist: bool = False,
            "--encoding", "utf-8", "--print", "after_move:filepath", "-o", template]
     node = providers.node_provider()
     major = re.match(r"v?(\d+)", str(node.get("version") or ""))
-    if node.get("path") and major and int(major[1]) >= 22 and "--js-runtimes" in _run([provider_path, "--help"], timeout=120):
+    if (node.get("path") and major and int(major[1]) >= 22
+            and "--js-runtimes" in _run([provider_path, "--help"], timeout=120)):
         cmd += ["--js-runtimes", f"node:{node['path']}"]
     if ffmpeg:
         cmd += ["--ffmpeg-location", ffmpeg]

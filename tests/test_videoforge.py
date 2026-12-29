@@ -437,7 +437,8 @@ class ProvidersTest(unittest.TestCase):
             there.write_bytes(b"x")
             gone = Path(tmp) / "gone.mp4"
             for printed, count in (([there, gone], 2), ([gone], None)):
-                done = subprocess.CompletedProcess([], 0, "\n".join(map(str, printed)), "WARNING: [youtube] formats may be missing\n")
+                done = subprocess.CompletedProcess([], 0, "\n".join(map(str, printed)),
+                                                   "WARNING: [youtube] formats may be missing\n")
                 with mock.patch.object(media, "_run_proc", return_value=done):
                     if count is None:
                         with self.assertRaisesRegex(media.VideoError, "not there"):
@@ -456,7 +457,8 @@ class ProvidersTest(unittest.TestCase):
         self.assertIsNone(step(color_space=None, color_range=None))
         self.assertIn("yuv444p", step(pix_fmt="gbrp", color_space="gbr"))
         self.assertIn("yuv444p", step(pix_fmt="bgra", color_space=None))
-        self.assertTrue(step(width=720, height=480, color_space="unknown").startswith("setparams=colorspace=smpte170m,"))
+        untagged = step(width=720, height=480, color_space="unknown")
+        self.assertTrue(untagged.startswith("setparams=colorspace=smpte170m,"))
         self.assertIn("out_range=tv", step(pix_fmt="yuvj420p", color_range="pc"))
 
 
