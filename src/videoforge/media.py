@@ -537,7 +537,7 @@ def bt709_filter(meta: dict) -> str | None:
     known = space not in (None, "", "unknown", "unspecified", "reserved")
     rgb = pix.startswith(("rgb", "bgr", "gbr", "argb", "abgr", "0rgb", "pal", "x2")) or space in ("gbr", "rgb")
     if not rgb and not known:       # untagged video: the matrix its size was made with
-        space = "bt709" if min(meta["width"], meta["height"]) >= 720 else "smpte170m"
+        space = "bt709" if min(meta.get("width") or 0, meta.get("height") or 0) >= 720 else "smpte170m"
     if not rgb and space == "bt709" and not full:
         return None
     guess = "" if rgb or known else f"setparams=colorspace={space},"
