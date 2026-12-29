@@ -542,7 +542,7 @@ class PureMathTest(unittest.TestCase):
     def test_aac_bitrate_follows_the_channel_count(self) -> None:
         seen = []
 
-        def fake_run(cmd, **_):
+        def fake_run(cmd, *_, **__):
             seen.append(cmd[cmd.index("-b:a") + 1])
             Path(cmd[-1]).write_bytes(b"x")
             return mock.Mock(stderr="")
